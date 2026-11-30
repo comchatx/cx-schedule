@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.9
+
+- The skill says a task's time is read in the box's own time zone, which is the seller's, and how to read it, in place of UTC; that a missed time is said nowhere; and what keeps the box awake, in place of `keep_awake`, which nothing reads.
+
 ## 0.3.8
 
 - The Chinese README's first paragraph ends 「读取店铺数据的任务，要先连接你的亚马逊店铺。」, and its first example reads 「每天早上 9 点，按站点汇总前一天的订单数和销售额。」.
