@@ -5,10 +5,10 @@ description: "Scheduled tasks in the seller's box - a recurring check, a task at
 
 ## When a task runs
 
-- A task runs only while the box is awake: in use, or kept up by `keep_awake` in `/tenant/settings.json`. A sleeping box runs no task, and no task wakes it. Awake time is billed.
-- A task whose time falls while the box sleeps does not run, and does not wake the box: a `cron` task runs at its next time after the box opens, an `interval` task counts its interval again from the open, and a `once` task whose time passed is marked `error` and never runs.
+- A task runs only while the box is awake: at work, for the time the seller set after its last work, or kept on by the seller's choice of Never, both at cx's computer › Switch off when idle (cx 的电脑 › 自动关机). A task waiting for its time is not work. A sleeping box runs no task, and no task wakes it. Awake time is billed.
+- A task whose time falls while the box sleeps does not run, and does not wake the box, and nothing says it was missed: a `cron` task runs at its next time after the box opens, an `interval` task counts its interval again from the open, and a `once` task whose time passed is marked `error` and never runs.
 - A task that runs more often than the box's idle threshold keeps the box awake, and that time is billed.
-- The box's clock is UTC: a `cron` schedule is read in UTC.
+- A `cron` schedule, and a `once` date and time written with no zone, is read in the box's own time zone, which is the seller's; `date '+%F %T %Z %z'` prints it. `nextRunAt` gives the same moment in UTC.
 
 ## Where a task lands
 
