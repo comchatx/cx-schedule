@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.10
+
+- The pi development dependency and `overrides` follow 1.7.0, the version cx's computer runs.
+- The tarball test reads `npm pack --json` as an array or as an object keyed by the package's name.
+
 ## 0.3.9
 
 - The skill says a task's time is read in the box's own time zone, which is the seller's, and how to read it, in place of UTC; that a missed time is said nowhere; and what keeps the box awake, in place of `keep_awake`, which nothing reads.
