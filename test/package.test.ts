@@ -37,7 +37,8 @@ it("names the scheduler as required for the Plugins page and carries no copy of 
   expect(manifest()["pi"]).toEqual({ skills: ["./skills"] });
   expect(JSON.stringify(manifest())).not.toContain("pi-cron");
   const out = scratch();
-  const [packed] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--pack-destination", out], { cwd: ROOT, encoding: "utf8" })) as { files: { path: string }[] }[];
+  const answer = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--pack-destination", out], { cwd: ROOT, encoding: "utf8" })) as { files: { path: string }[] }[] | Record<string, { files: { path: string }[] }>;
+  const [packed] = Array.isArray(answer) ? answer : Object.values(answer);
   expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "package.json", "skills/cx-schedule/SKILL.md"]);
 }, 60_000);
 
