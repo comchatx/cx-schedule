@@ -4,7 +4,7 @@ What a seller reads is `README.md`, which npm and the Plugins page show. This pa
 
 A [pi](https://pi.dev) package for scheduled tasks in a [ComChatX](https://comchatx.com) box, run by [`@amaster.ai/pi-task-scheduler`](https://www.npmjs.com/package/@amaster.ai/pi-task-scheduler). It schedules nothing itself and carries no copy of the scheduler: it needs it, as one plugin can be a part of another.
 
-It is one skill, and a page on the board with the extension that writes the page's cards. It was published as `cx-heartbeat` until 2026-10-22, built around `@bacnh85/pi-cron`, and as 0.2.0 it carried the scheduler in its tarball; from 0.3.0 it names it instead (Jack, 2026-10-22).
+It is one skill, a page on the board with the extension that writes the page's cards, and an extension that hands a scheduled run to cx as the package's notice. It was published as `cx-heartbeat` until 2026-10-22, built around `@bacnh85/pi-cron`, and as 0.2.0 it carried the scheduler in its tarball; from 0.3.0 it names it instead (Jack, 2026-10-22).
 
 ## What it needs
 
@@ -46,6 +46,17 @@ The tab 后台任务 is declared in `comchatx.board` and drawn by `page/tasks.ht
 - The page leaves the place after its list free; the background-command group is not drawn.
 - The outline of a failed row is the theme's `--bad-line`, which the board does not hand a page. The page carries its two values, as the helpers' page does.
 
+## The scheduled run's notice
+
+The scheduler hands a run to cx as `pi.sendUserMessage(prompt, { deliverAs: "followUp" })`, which the chat would draw as a message the seller wrote. `extensions/run-notice.ts` takes it at pi's `input` event and sends the same words as `pi.sendMessage({ customType: "cx-schedule.run", content, display: true }, { triggerTurn: true, deliverAs: "followUp" })`.
+
+- **cx sees the same words.** pi gives cx a custom message's words as a user's. The turn starts as the scheduler's would, after any turn under way.
+- **What is taken.** Only an extension's message (`source: "extension"`) whose words are the prompt of a task of this conversation that the conversation's task file shows as `running`. The scheduler writes `running` before it hands the prompt over. A seller's message, typed or sent by the app, is never taken.
+- **What the match does not prove.** It proves the words and the task's `running` state, not that the scheduler itself sent them. Another extension's message with exactly a task's prompt, sent in the instant that task is `running`, would be headed 定时任务 too. That message is not the seller's words either.
+- **How the chat draws it.** As a notice under the heading `comchatx.notices` gives the type: 定时任务 / Scheduled tasks.
+- **When it is not taken.** pi may hold a prompt that arrives while it is telling extensions a run has settled. If it holds the run's prompt until the scheduler has already recorded the run, the run goes to cx as the seller's message, as it did before this extension. Nothing is lost.
+- **Helpers.** Nothing is done in a helper's process.
+
 ## Install
 
 ```bash
@@ -64,12 +75,14 @@ npm test
 ```
 
 - `test/package.test.ts` loads the package on the pinned pi. It checks:
-  - one skill and one extension;
+  - one skill and two extensions;
   - the manifest naming the scheduler as required, the board's page declared, and `@amaster.ai/pi-shared` pinned to the scheduler's;
-  - a tarball holding the skill, the extension and the page.
+  - a tarball holding the skill, the extensions and the page.
 - `test/board-cards.test.ts` covers the extension on fixture task files.
 - `test/board.pi.test.ts` runs pi 1.7.0 in-process on pi-ai's faux provider, with no vendor called. It loads the scheduler the box installs (a development dependency) and this extension, and checks each key's `/cron` words, as the board's `command` hands them to pi, against the scheduler's own file.
 - `test/page.dom.test.ts` loads the page in happy-dom, with the board's bridge stood in for.
+- `test/run-notice.test.ts` covers the run's match on fixture task files.
+- `test/run-notice.pi.test.ts` runs a scheduled run through the real scheduler in-process: it reaches cx as the notice, the same words typed stay the seller's, and a helper's process is left alone.
 
 ## Release
 

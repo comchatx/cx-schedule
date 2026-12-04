@@ -9,10 +9,10 @@ const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SCHEDULER = "@amaster.ai/pi-task-scheduler";
 const manifest = (): Record<string, any> => JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 
-it("the pinned pi loads the one skill named for the package, and its one extension, which writes the board's cards", async () => {
+it("the pinned pi loads the one skill named for the package, and its two extensions: the board's cards and the scheduled run's notice", async () => {
   const { loader, extensions, errors } = await loadPackage(ROOT);
   expect(errors).toEqual([]);
-  expect(extensions.map((one) => one.path)).toEqual([join(ROOT, "extensions", "board-cards.ts")]);
+  expect(extensions.map((one) => one.path)).toEqual([join(ROOT, "extensions", "board-cards.ts"), join(ROOT, "extensions", "run-notice.ts")]);
   const skills = loader.getSkills();
   expect(skills.diagnostics).toEqual([]);
   expect(skills.skills.map((skill) => [skill.name, skill.filePath])).toEqual([["cx-schedule", join(ROOT, "skills", "cx-schedule", "SKILL.md")]]);
@@ -38,12 +38,12 @@ it("names the scheduler as required for the Plugins page and carries no copy of 
   expect(manifest()["devDependencies"][SCHEDULER]).toBe(scheduler.version);
   expect(manifest()["dependencies"]).toEqual({ "@amaster.ai/pi-shared": scheduler.dependencies["@amaster.ai/pi-shared"] });
   expect(manifest()["bundleDependencies"]).toBeUndefined();
-  expect(manifest()["pi"]).toEqual({ extensions: ["./extensions/board-cards.ts"], skills: ["./skills"] });
+  expect(manifest()["pi"]).toEqual({ extensions: ["./extensions/board-cards.ts", "./extensions/run-notice.ts"], skills: ["./skills"] });
   expect(JSON.stringify(manifest())).not.toContain("pi-cron");
   const out = scratch();
   const answer = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--pack-destination", out], { cwd: ROOT, encoding: "utf8" })) as { files: { path: string }[] }[] | Record<string, { files: { path: string }[] }>;
   const [packed] = Array.isArray(answer) ? answer : Object.values(answer);
-  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "package.json", "page/tasks.html", "skills/cx-schedule/SKILL.md"]);
+  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/run-notice.ts", "package.json", "page/tasks.html", "skills/cx-schedule/SKILL.md"]);
 }, 60_000);
 
 it("declares its page for the board's tab 后台任务, the tab the extension writes its cards in, and the commands its page calls", () => {
@@ -61,4 +61,9 @@ it("the card's name is comchatx.name, the one signed on 2026-11-11", () => {
   const field = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { comchatx: { name?: unknown; nameZh?: unknown } }).comchatx;
   expect(field.name).toBe("Scheduled Tasks");
   expect(field.nameZh).toBe("定时任务");
+});
+
+it("heads a scheduled run's notice 定时任务, the signed group name, by the type the extension sends it under", () => {
+  expect(manifest()["comchatx"]["notices"]).toEqual({ "cx-schedule.run": { zh: "定时任务", en: "Scheduled tasks" } });
+  expect(readFileSync(join(ROOT, "extensions", "run-notice.ts"), "utf8")).toContain('export const RUN_TYPE = "cx-schedule.run";');
 });
