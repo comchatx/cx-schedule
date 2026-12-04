@@ -147,7 +147,9 @@
     }
     if (facts.kind !== "task" || facts.type !== "schedule") return undefined;
     const last = facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at) } : undefined;
-    return ({ file, type: "schedule", id: typeof facts.id === "string" ? facts.id : "",
+    // A key acts on the task its file names: the card's own id must agree with the name, or the row has no keys.
+    const named = /^schedule-([A-Za-z0-9_-]{1,80})\.md$/.exec(file)?.[1];
+    return ({ file, type: "schedule", id: named, agrees: named !== undefined && facts.id === named,
       name: typeof facts.name === "string" ? facts.name : "", schedule: facts.schedule && typeof facts.schedule === "object" ? facts.schedule : {},
       enabled: facts.enabled !== false, next: time(facts.next), last: last?.at === undefined ? undefined : last });
   }
@@ -213,7 +215,9 @@
   /** Whether the board lets the page call a command; one that cannot leaves the cards without keys. */
   let keyed = typeof board?.command === "function";
   const said = document.getElementById("said");
-  const say = (words) => { said.textContent = ""; setTimeout(() => { said.textContent = words; }, 50); };
+  let saying;
+  const hush = () => { clearTimeout(saying); said.textContent = ""; };
+  const say = (words) => { hush(); saying = setTimeout(() => { said.textContent = words; }, 50); };
   const focusOn = (one, selector) => document.getElementById(one.file)?.querySelector(selector)?.focus({ preventScroll: true });
 
   /** The scheduler's own words for each key (`/cron run|enable|disable <id>`). */
@@ -226,7 +230,7 @@
     try {
       await board.command("cron", `${VERBS[press]} ${one.id}`);
     } catch (error) {
-      if (error?.message === "unavailable") keyed = false;
+      if (error?.message === "unavailable") { keyed = false; hush(); }
       else say(w().notDone);
     } finally {
       calling.delete(one.file);
@@ -265,7 +269,7 @@
   function row(one) {
     const state = standing(one);
     const runs = one.enabled && state !== "running";
-    const keys = !keyed ? [] : [
+    const keys = !keyed || !one.agrees ? [] : [
       runs ? h("button", { type: "button", class: "hc-mark", "data-act": "run", "aria-label": w().named(w().run, one.name), title: w().run,
         onclick: () => { pressOn(one, "run"); focusOn(one, '[data-act="switch"]'); say(w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
       h("button", { type: "button", class: "tk-switch", role: "switch", "data-act": "switch", "aria-checked": String(one.enabled), "aria-label": one.name,

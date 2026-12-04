@@ -12,8 +12,6 @@ export const PERSON_FACTS = "CX_PERSON_FACTS";
 export const CHILD = "PI_SUBAGENT_CHILD";
 /** The scheduler's own settings key, where the box points its `dataDir`. */
 export const SETTINGS_KEY = "pi-scheduler";
-/** The scheduler's own command, which the page calls through the board (`package.json`, `comchatx.board.commands`). */
-export const COMMAND = "cron";
 /** A card of this package's in the tab; the tab's other files are not this package's. */
 const PREFIX = "schedule-";
 const ID = /^[A-Za-z0-9_-]{1,80}$/;

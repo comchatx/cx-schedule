@@ -195,13 +195,31 @@ it("on a board that cannot call a command the cards are drawn without keys, and 
   const bare = page([card("one", { name: "价格检查" })], "zh", {}, false);
   await settle();
   expect(rows(bare.document)).toEqual([["价格检查", "waiting", ["工作日 08:30", "明天 08:30"], ["todo"], false, undefined, undefined]]);
-  const old = page([card("one", { name: "价格检查" })]);
+  for (const act of ["switch", "run"] as const) {
+    const old = page([card("one", { name: "价格检查" })]);
+    await settle();
+    old.answer.next = () => Promise.reject(new Error("unavailable"));
+    old.key("one", act)!.click();
+    await settle();
+    expect(old.document.querySelector('[data-act]')).toBeNull();
+    expect(old.row("one").querySelector(".hc-spin")).toBeNull();
+    expect(await old.said()).toBe("");
+  }
+});
+
+it("a key acts on the task its card's file names: a card whose own id does not agree with its file name is drawn without keys", async () => {
+  const p = page([card("one")], "zh", {
+    "schedule-two.md": cardText(card("other", { name: "copied" })),
+    "schedule-bad name.md": cardText(card("bad name", { name: "odd" })),
+  });
   await settle();
-  old.answer.next = () => Promise.reject(new Error("unavailable"));
-  old.key("one", "switch")!.click();
+  expect(p.key("one", "run")).not.toBeNull();
+  expect(p.row("two").querySelector("[data-act]")).toBeNull();
+  expect(p.row("two").querySelector(".tk-name")?.textContent).toBe("copied");
+  expect(p.document.getElementById("schedule-bad name.md")?.querySelector("[data-act]")).toBeNull();
+  p.key("one", "switch")!.click();
   await settle();
-  expect(old.document.querySelector('[data-act]')).toBeNull();
-  expect(await old.said()).toBe("");
+  expect(p.called).toEqual(["cron disable one"]);
 });
 
 it("an older read answered after a newer one is not drawn: the row stays as the newest card stands", async () => {
