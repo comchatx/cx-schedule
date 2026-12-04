@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0
+
+- The board gains the tab 后台任务 (Background tasks), the package's page `page/tasks.html`. It lists the seller's scheduled tasks under 定时任务, one row each, with:
+  - the task's name, else its prompt's first line;
+  - how often, in the short forms, any other schedule as stored;
+  - the last run, ✓ or ✗ with its time;
+  - the next run;
+  - a run-now key and an on/off switch.
+- A new extension, `extensions/board-cards.ts`, writes one card a task in that tab from the scheduler's own task files, for every conversation, and writes it again when its file changes. It keeps no record of its own.
+- The page's run-now key and switch go through the scheduler's own `/cron run`, `/cron enable` and `/cron disable`, which pi runs as commands, recording no message. A task of a conversation that is not the open one has no run-now key, and its switch cannot be turned.
+- `@amaster.ai/pi-shared` is a dependency, pinned to the scheduler's, so the scheduler's directory is read from its own setting.
+
 ## 0.3.10
 
 - The pi development dependency and `overrides` follow 1.7.0, the version cx's computer runs.

@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>后台任务</title>
+<!--
+  The package's page on the board, the tab 后台任务 / Background tasks, inside the board's frame. It lists the seller's scheduled
+  tasks, one row a task, read from the cards the package writes in the tab as the scheduler's task files stand: the task's name, its
+  schedule as stored, its last run and its next run, a key that runs it now and a switch that turns it off and on. A row whose
+  conversation is not the one cx has open has no run key and a switch that cannot be turned: only that conversation's scheduler acts.
+  The board hands the page its theme's values and the ready-made elements (`class="kit"`); what they do not give is below. The one
+  theme value the board does not hand a page, the outline of what failed, is carried here, as the app's theme names it.
+  The list leaves the place after it free: rows another package writes in this tab are not this page's.
+-->
+<style>
+  :root, [data-theme="light"] { --bad-line: #D8A398; }
+  [data-theme="dark"] { --bad-line: #714F46; }
+  .unseen { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  #page { max-width: 40rem; margin: 0 auto; }
+
+  /* A list's heading: the kit's quiet heading, with the kind's mark before its name and how many after it. */
+  .tk-head { display: flex; align-items: center; gap: var(--space-3); margin: 0; }
+  .tk-head > svg { flex: none; width: var(--size-small); height: var(--size-small); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .tk-count { font-variant-numeric: tabular-nums; }
+  .tk-list { display: flex; flex-direction: column; gap: var(--space-4); }
+  .tk-list > .bp-rows { margin: 0; }
+
+  /* A row: the kit's row; handing its prompt to cx outlined as the chat's running step is, failed outlined as what failed. */
+  .tk-row { flex-wrap: wrap; align-items: flex-start; }
+  .tk-row[data-state="running"] { border-color: var(--live-edge); }
+  .tk-row[data-state="failed"] { border-color: var(--bad-line); }
+  .tk-row > .bp-words { gap: var(--space-1); min-width: 0; }
+  .tk-name { margin: 0; padding-top: var(--space-1); display: flex; min-width: 0; overflow-wrap: normal; }
+  /* The name's words alone carry its whole text on hover: the tip shows over the words, never over the line's blank space. */
+  .tk-name > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+  /* The facts under the name: each a mark and its time, the next run at the line's end. */
+  .tk-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-5); margin: 0; font-variant-numeric: tabular-nums; }
+  .tk-facts > .tk-end { margin-inline-start: auto; }
+  .tk-fact { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+  .tk-fact[data-step="todo"], .tk-fact[data-step="now"], .tk-age[data-since] { color: var(--ink); }
+  .tk-every { white-space: nowrap; }
+  .tk-every > code { font-size: var(--size-caption); }
+  .tk-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--size-small); height: var(--size-small); }
+  .tk-mark > svg { display: block; width: var(--size-small); height: var(--size-small); }
+  .tk-mark[data-step="done"] { color: var(--quiet); }
+  .tk-mark[data-step="failed"] { color: var(--bad); }
+  .tk-mark[data-step="todo"] { color: var(--edge); }
+  .hc-spin { display: inline-block; width: var(--size-caption); height: var(--size-caption); border: 1.5px solid var(--live-edge); border-top-color: var(--ink); border-radius: var(--radius-round); animation: hc-spin 0.8s linear infinite; }
+  @keyframes hc-spin { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) { .hc-spin { animation-duration: 2.4s; } }
+
+  /* The keys at the row's end: the run key, a glyph in a round, its word on hover and in its name, as the helper card has it. */
+  .tk-keys { flex: none; display: flex; align-items: center; gap: var(--space-1); margin-inline-end: calc(var(--space-2) * -1); }
+  .tk-slot { flex: none; width: var(--space-7); height: var(--space-7); }
+  .hc-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--space-7); height: var(--space-7); padding: 0; border: none; border-radius: var(--radius-round); background: none; color: var(--quiet); }
+  .hc-mark:hover:not(:disabled) { color: var(--ink); }
+  .hc-mark > .icon { width: var(--size-body); height: var(--size-body); }
+  .tk-row :is(button):focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
+  /* A task on or off: main's own switch (forms.css `.f-switch`), faded whole where it cannot be turned. */
+  .tk-switch { flex: none; display: inline-flex; align-items: center; min-height: var(--space-7); padding: 0 var(--space-2); border: none; background: none; cursor: pointer; }
+  .tk-switch > i { position: relative; display: block; width: 2rem; height: 1.15rem; border: 1px solid var(--edge); border-radius: var(--radius-round); background: var(--wash); }
+  .tk-switch > i::after { content: ""; position: absolute; top: 1px; left: 1px; width: calc(1.15rem - 4px); height: calc(1.15rem - 4px); border-radius: var(--radius-round); background: var(--quiet); }
+  .tk-switch[aria-checked="true"] > i { border-color: var(--act); background: var(--act); }
+  .tk-switch[aria-checked="true"] > i::after { left: calc(100% - 1.15rem + 3px); background: var(--act-ink); }
+  .tk-switch:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; border-radius: var(--radius-round); }
+  .tk-switch:hover:not(:disabled) { background: none; }
+  .tk-switch:disabled { cursor: default; }
+  .tk-switch:disabled > i { opacity: 0.45; }
+</style>
+</head>
+<body class="kit">
+<div class="kit-page" id="page"></div>
+<span class="unseen" role="status" id="said"></span>
+<script>
+(() => {
+  "use strict";
+  const board = window.cxBoard;
+  const root = document.documentElement;
+  const zh = () => !/^en\b/i.test(root.dataset.locale || board?.context?.locale || root.lang);
+  /**
+   * Every line the page prints, by language, as the signed sheet has them. A schedule's words are Claude's for its list (Once with
+   * 飞书's 不重复 for its Chinese, 明天); a time is main's row time (days.ts `rowTime`); a span and a key are the signed helper card's; a
+   * press that did not go through says main's own line (`pl.toastNotDone`).
+   */
+  const WORDS = {
+    zh: {
+      seconds: (n) => `${n} 秒`, minutes: (n) => `${n} 分钟`, hoursMinutes: (hr, m) => `${hr} 小时 ${m} 分钟`,
+      lists: { schedule: "定时任务" },
+      hourly: "每小时", daily: (t) => `每天 ${t}`, weekly: (day, t) => `每${day} ${t}`, weekdays: (t) => `工作日 ${t}`, everyHours: (n) => `每 ${n} 小时`, once: "不重复",
+      dayNames: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
+      step: { todo: "下次运行", now: "正在运行", done: "已完成", failed: "失败" },
+      ran: (t) => `已运行 ${t}`,
+      named: (words, name) => `${words}“${name}”`,
+      run: "立即运行",
+      page: "后台任务", empty: "后台任务会显示在这里。",
+      yesterday: "昨天", tomorrow: "明天",
+      notDone: "没有成功，请重试。",
+    },
+    en: {
+      seconds: (n) => `${n} sec`, minutes: (n) => `${n} min`, hoursMinutes: (hr, m) => `${hr} hr ${m} min`,
+      lists: { schedule: "Scheduled tasks" },
+      hourly: "Hourly", daily: (t) => `Daily at ${t}`, weekly: (day, t) => `Every ${day} at ${t}`, weekdays: (t) => `Weekdays at ${t}`, everyHours: (n) => `Every ${n} hours`, once: "Once",
+      dayNames: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+      step: { todo: "Next run", now: "Running now", done: "Done", failed: "Failed" },
+      ran: (t) => `Running for ${t}`,
+      named: (words, name) => `${words} “${name}”`,
+      run: "Run now",
+      page: "Background tasks", empty: "Background tasks appear here",
+      yesterday: "Yesterday", tomorrow: "Tomorrow",
+      notDone: "That did not go through. Try again.",
+    },
+  };
+  const w = () => (zh() ? WORDS.zh : WORDS.en);
+  const h = (tag, attrs, ...children) => {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs ?? {})) {
+      if (value === undefined || value === null || value === false) continue;
+      if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+      else node.setAttribute(key, value === true ? "" : String(value));
+    }
+    for (const child of children.flat(Infinity)) if (child !== undefined && child !== null && child !== false) node.append(child);
+    return node;
+  };
+  const NS = "http://www.w3.org/2000/svg";
+  const icon = (...paths) => {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "icon"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+    for (const d of paths) { const path = document.createElementNS(NS, "path"); path.setAttribute("d", d); svg.append(path); }
+    return svg;
+  };
+  /** The kind's mark before its list's name: a clock for the scheduled tasks. */
+  const KIND = { schedule: ["M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z", "M12 7.5V12l3 2"] };
+
+  // ---- Reading a card: its front matter, one fact a line as JSON ----
+  const time = (value) => { const at = Date.parse(value); return Number.isFinite(at) ? at : undefined; };
+  function readCard(file, raw) {
+    const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(raw);
+    if (match === null) return undefined;
+    const facts = {};
+    for (const line of match[1].split(/\r?\n/)) {
+      const at = line.indexOf(": ");
+      if (at <= 0) continue;
+      try { facts[line.slice(0, at)] = JSON.parse(line.slice(at + 2)); } catch { facts[line.slice(0, at)] = line.slice(at + 2); }
+    }
+    if (facts.kind !== "task" || facts.type !== "schedule") return undefined;
+    const last = facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at) } : undefined;
+    return pressedAs({ file, type: "schedule", press: typeof facts.press === "string" ? facts.press : undefined, held: facts.held === true,
+      name: typeof facts.name === "string" ? facts.name : "", schedule: facts.schedule && typeof facts.schedule === "object" ? facts.schedule : {},
+      enabled: facts.enabled !== false, next: time(facts.next), last: last?.at === undefined ? undefined : last });
+  }
+  /** A row as the seller's press leaves it while the press waits in its file for the package to do. */
+  function pressedAs(one) {
+    if (one.press === "off") return { ...one, enabled: false, next: undefined };
+    if (one.press === "on") return { ...one, enabled: true };
+    if (one.press === "run") return { ...one, last: { status: "running", at: Date.now() } };
+    return one;
+  }
+  /** How a row stands: its prompt being handed to cx; off; its last run failed; else waiting for its next run. */
+  function standing(one) {
+    if (one.last?.status === "running") return "running";
+    if (!one.enabled) return "off";
+    return one.last?.status === "error" ? "failed" : "waiting";
+  }
+
+  // ---- Time, in the build's own words (main's days.ts `rowTime`, and the helper card's spans) ----
+  const span = (seconds) => seconds < 60 ? w().seconds(Math.max(1, Math.floor(seconds))) : seconds < 3600 ? w().minutes(Math.floor(seconds / 60)) : w().hoursMinutes(Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60));
+  const two = (n) => String(n).padStart(2, "0");
+  const clock = (ms) => { const at = new Date(ms); return `${two(at.getHours())}:${two(at.getMinutes())}`; };
+  const dayKey = (ms) => { const at = new Date(ms); return `${at.getFullYear()}-${at.getMonth()}-${at.getDate()}`; };
+  const shifted = (days) => { const at = new Date(Date.now()); at.setDate(at.getDate() + days); return dayKey(at.getTime()); };
+  function dayName(ms) {
+    if (dayKey(ms) === shifted(-1)) return w().yesterday;
+    if (dayKey(ms) === shifted(1)) return w().tomorrow;
+    const at = new Date(ms);
+    const sameYear = at.getFullYear() === new Date(Date.now()).getFullYear();
+    if (zh()) return `${sameYear ? "" : `${at.getFullYear()}年`}${at.getMonth() + 1}月${at.getDate()}日 ${new Intl.DateTimeFormat("zh-CN", { weekday: "short" }).format(at)}`;
+    return new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) }).format(at);
+  }
+  /** A time as a row's time says it: the clock alone for today's, the day before it for any other (tomorrow's as Claude's 明天). */
+  const rowTime = (ms) => (dayKey(ms) === dayKey(Date.now()) ? clock(ms) : `${dayName(ms)}${zh() ? " " : ", "}${clock(ms)}`);
+  /** A schedule as it is stored, in Claude's words for its list where they fit; any other expression as stored, in the face for code. */
+  function everyWords(schedule) {
+    const expr = String(schedule?.expr ?? "").trim();
+    if (schedule?.type === "interval") {
+      const hours = /^(\d+)h$/.exec(expr);
+      if (hours !== null && Number(hours[1]) > 0) return Number(hours[1]) === 1 ? w().hourly : w().everyHours(Number(hours[1]));
+      return h("code", { dir: "ltr" }, expr);
+    }
+    if (schedule?.type === "once") return w().once;
+    if (schedule?.type !== "cron") return h("code", { dir: "ltr" }, expr);
+    const parts = expr.split(/\s+/);
+    const [minute, hour, dom, month, dow] = parts;
+    const at = () => `${two(Number(hour))}:${two(Number(minute))}`;
+    const minuteOk = /^\d+$/.test(minute ?? "") && Number(minute) < 60;
+    const hourOk = /^\d+$/.test(hour ?? "") && Number(hour) < 24;
+    if (parts.length === 5 && minuteOk && hour === "*" && dom === "*" && month === "*" && dow === "*") return w().hourly;
+    if (parts.length === 5 && minuteOk && hourOk && dom === "*" && month === "*") {
+      if (dow === "*") return w().daily(at());
+      if (dow === "1-5") return w().weekdays(at());
+      if (/^[0-7]$/.test(dow ?? "")) return w().weekly(w().dayNames[Number(dow) % 7], at());
+    }
+    return h("code", { dir: "ltr" }, expr);
+  }
+
+  // ---- The rows ----
+  const page = document.getElementById("page");
+  const cards = new Map();
+  /** The presses this page made that wait for the package, by card: what was pressed, so a card back without it can tell. */
+  const waiting = new Map();
+  const said = document.getElementById("said");
+  const say = (words) => { said.textContent = ""; setTimeout(() => { said.textContent = words; }, 50); };
+  const focusOn = (one, selector) => document.getElementById(one.file)?.querySelector(selector)?.focus({ preventScroll: true });
+
+  /** The card's file with the press in its head, in place of any it held, for the package to do. */
+  const withPress = (raw, press) => raw.replace(/^(---\r?\n)([\s\S]*?)(\r?\n---)/, (_, open, head, close) => `${open}${head.split(/\r?\n/).filter((line) => !line.startsWith("press: ")).join("\n")}\npress: ${JSON.stringify(press)}${close}`);
+  async function pressOn(one, press) {
+    const was = cards.get(one.file);
+    if (was === undefined) return;
+    waiting.set(one.file, { press, last: was.last?.at });
+    cards.set(one.file, pressedAs({ ...was, press }));
+    draw();
+    try {
+      const raw = await board.read(one.file);
+      await board.write(one.file, withPress(raw, press));
+    } catch {
+      waiting.delete(one.file);
+      cards.set(one.file, was);
+      draw();
+      say(w().notDone);
+    }
+  }
+  /** A card back from the package without the press this page made: where the task stands as it stood, the press did not go through. */
+  function answered(card) {
+    const asked = waiting.get(card.file);
+    if (asked === undefined || card.press !== undefined) return;
+    waiting.delete(card.file);
+    const took = asked.press === "run" ? card.last !== undefined && card.last.at !== asked.last : card.enabled === (asked.press === "on");
+    if (!took) say(w().notDone);
+  }
+
+  /** The helper card's step marks, and a cross in a filled round for a failure. */
+  const draft = (markup) => { const svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("aria-hidden", "true"); svg.innerHTML = markup; return svg; };
+  function stepMark(step) {
+    if (step === "now") return h("span", { class: "hc-spin", "aria-hidden": "true" });
+    if (step === "done") return draft('<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.8 8.3l2.2 2.2 4.2-4.6" fill="none" stroke="var(--raised)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>');
+    if (step === "failed") return draft('<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" fill="none" stroke="var(--raised)" stroke-width="1.6" stroke-linecap="round"/>');
+    return draft('<circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2.4 2.2"/>');
+  }
+  /** One fact: a mark, then its time; its words for a screen reader after the time. */
+  const fact = (step, at, end) => h("span", { class: `tk-fact${end ? " tk-end" : ""}`, "data-step": step },
+    h("span", { class: "tk-mark", "data-step": step }, stepMark(step)),
+    at !== undefined && h("span", { dir: "auto" }, rowTime(at)),
+    h("span", { class: "unseen" }, zh() ? `（${w().step[step]}）` : ` (${w().step[step]})`));
+  /** How long, ticking on its own while under way. */
+  const age = (from) => {
+    const t = span(Math.max(0, Math.floor((Date.now() - from) / 1000)));
+    return h("span", { class: "tk-age", "data-since": String(from), "aria-label": w().ran(t) }, t);
+  };
+
+  function facts(one) {
+    const last = one.last === undefined ? null : one.last.status === "running" ? [fact("now", one.last.at), age(one.last.at)] : fact(one.last.status === "error" ? "failed" : "done", one.last.at);
+    // Off, a task has no next run (the scheduler drops it): the switch says so, and nothing is drawn in its place.
+    const later = one.enabled && one.next !== undefined ? fact("todo", one.next, true) : null;
+    return h("p", { class: "bp-line tk-facts" }, h("span", { class: "tk-every" }, everyWords(one.schedule)), last, later);
+  }
+
+  /** The switch turns on Space as on Enter, the keyboard left on it as the row is drawn again. */
+  const turn = (one) => { pressOn(one, one.enabled ? "off" : "on"); focusOn(one, '[data-act="switch"]'); };
+  function row(one) {
+    const state = standing(one);
+    const runs = one.held && one.enabled && state !== "running";
+    const keys = [
+      runs ? h("button", { type: "button", class: "hc-mark", "data-act": "run", "aria-label": w().named(w().run, one.name), title: w().run,
+        onclick: () => { pressOn(one, "run"); focusOn(one, '[data-act="switch"]'); say(w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
+      h("button", { type: "button", class: "tk-switch", role: "switch", "data-act": "switch", "aria-checked": String(one.enabled), "aria-label": one.name, disabled: !one.held,
+        onclick: () => turn(one),
+        onkeydown: (event) => { if (event.key === " ") { event.preventDefault(); if (!event.repeat) turn(one); } },
+        onkeyup: (event) => { if (event.key === " ") event.preventDefault(); } }, h("i", { "aria-hidden": "true" })),
+    ];
+    const name = h("h3", { class: "bp-name tk-name", id: `${one.file}-name`, dir: "auto" }, h("span", { title: one.name }, one.name));
+    return h("li", { class: "bp-row tk-row", id: one.file, "data-state": state, "aria-labelledby": `${one.file}-name` },
+      h("div", { class: "bp-words" }, name, facts(one)), h("div", { class: "tk-keys" }, keys));
+  }
+
+  // ---- The page: the scheduled tasks by their next run, the ones off after them ----
+  const off = (one) => (standing(one) === "off" ? 1 : 0);
+  const schedules = (all) => all.sort((a, b) => off(a) - off(b) || (a.next ?? Infinity) - (b.next ?? Infinity) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.file < b.file ? -1 : 1));
+  function list(kind, rows) {
+    if (rows.length === 0) return null;
+    const name = w().lists[kind];
+    return h("section", { class: "tk-list", "aria-labelledby": `list-${kind}` },
+      h("h2", { class: "bp-head tk-head", id: `list-${kind}` }, icon(...KIND[kind]), h("span", {}, name), h("span", { class: "tk-count" }, String(rows.length))),
+      h("ul", { class: "bp-rows" }, rows.map(row)));
+  }
+  function draw() {
+    const focused = document.activeElement;
+    const held = focused?.closest?.(".tk-row") ? { file: focused.closest(".tk-row").id, act: focused.dataset.act } : undefined;
+    const all = [...cards.values()];
+    page.replaceChildren(...(all.length === 0 ? [h("p", { class: "board-empty", tabindex: "-1" }, w().empty)] : [list("schedule", schedules(all))]));
+    if (held?.act) {
+      const again = document.getElementById(held.file)?.querySelector(`[data-act="${held.act}"]`);
+      (again && !again.disabled ? again : document.getElementById(held.file)?.querySelector('[data-act="switch"]:not(:disabled)'))?.focus({ preventScroll: true });
+    }
+  }
+
+  // ---- Reading the tab: every card file of this package's, again when the board says its files changed ----
+  async function read() {
+    let listed;
+    try { listed = await board.list(); } catch { return; }
+    const ours = listed.filter((one) => one.file.startsWith("schedule-") && one.file.endsWith(".md"));
+    const names = new Set(ours.map((one) => one.file));
+    for (const file of [...cards.keys()]) if (!names.has(file)) { cards.delete(file); waiting.delete(file); }
+    await Promise.all(ours.map(async (one) => {
+      const kept = cards.get(one.file);
+      if (kept !== undefined && kept.modified === one.modified) return;
+      let raw;
+      try { raw = await board.read(one.file); } catch { return; }
+      const card = readCard(one.file, raw);
+      if (card === undefined) { cards.delete(one.file); return; }
+      answered(card);
+      cards.set(one.file, { ...card, modified: one.modified });
+    }));
+    draw();
+  }
+  board.on("files", read);
+  board.on("context", () => { root.lang = zh() ? "zh" : "en"; document.title = w().page; draw(); });
+  document.title = w().page;
+  read();
+  // Each time under way ticks on its own, the row left as it is.
+  setInterval(() => {
+    for (const at of page.querySelectorAll("[data-since]")) {
+      const t = span(Math.max(0, Math.floor((Date.now() - Number(at.dataset.since)) / 1000)));
+      if (at.textContent !== t) { at.textContent = t; at.setAttribute("aria-label", w().ran(t)); }
+    }
+  }, 1000);
+})();
+</script>
+</body>
+</html>
