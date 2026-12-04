@@ -22,7 +22,7 @@ const answered = (pi: Awaited<ReturnType<typeof box>>, words: string) =>
   until(() => ((pi.session.messages as readonly Said[]).some((one) => one.role === "assistant" && JSON.stringify(one.content).includes(words)) ? true : undefined), `cx's answer "${words}"`);
 
 it("a scheduled run reaches cx as the package's notice under its heading, not as the seller's message, and cx answers it", async () => {
-  const pi = await box(runNotice);
+  const pi = await box([runNotice]);
   try {
     const id = await withTask(pi);
     pi.faux.setResponses([fauxAssistantMessage([fauxText("$19.99, unchanged.")])]);
@@ -39,7 +39,7 @@ it("a scheduled run reaches cx as the package's notice under its heading, not as
 }, 30_000);
 
 it("the same words typed by the seller stay the seller's", async () => {
-  const pi = await box(runNotice);
+  const pi = await box([runNotice]);
   try {
     await withTask(pi);
     pi.faux.setResponses([fauxAssistantMessage([fauxText("Checking now.")])]);
@@ -53,7 +53,7 @@ it("the same words typed by the seller stay the seller's", async () => {
 
 it("a run in a helper's process is left as the scheduler sends it", async () => {
   vi.stubEnv("PI_SUBAGENT_CHILD", "1");
-  const pi = await box(runNotice);
+  const pi = await box([runNotice]);
   try {
     const id = await withTask(pi);
     pi.faux.setResponses([fauxAssistantMessage([fauxText("Done there.")])]);

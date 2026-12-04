@@ -28,6 +28,8 @@ it("is @comchatx/cx-schedule, and its skill says how it installs, that it needs 
   // What the signed README says of a time that falls while the computer is off.
   expect(body).toContain("A task whose time falls while the box sleeps does not run, and does not wake the box");
   expect(body).toContain("`/tenant/.pi/pi-scheduler/`");
+  // What the scheduler does with a once-task whose time passed while the box slept.
+  expect(body).toContain("a `once` task whose time passed loses its next time and never runs; it is not marked `error` for the miss");
 });
 
 it("names the scheduler as required for the Plugins page and carries no copy of it, needing only its settings reader, pinned to the scheduler's", () => {

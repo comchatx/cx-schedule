@@ -19,7 +19,8 @@ export async function until<T>(read: () => T | undefined, what: string): Promise
   throw new Error(`never: ${what}`);
 }
 
-export async function box(...extensions: ((pi: ExtensionAPI) => void)[]) {
+/** pi with the scheduler and the given extensions; `wrap` stands between the scheduler and pi, as a fixture needs. */
+export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], wrap: (pi: ExtensionAPI) => ExtensionAPI = (pi) => pi) {
   const home = scratch();
   const agentDir = join(home, ".pi", "agent");
   const cwd = join(home, "tenant");
@@ -35,7 +36,7 @@ export async function box(...extensions: ((pi: ExtensionAPI) => void)[]) {
   vi.stubEnv("CX_PERSON_FACTS", `Their board directory is ${person}/.`);
   const faux = fauxProvider();
   const resourceLoader = new DefaultResourceLoader({ cwd, agentDir, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
-    extensionFactories: [(pi: ExtensionAPI) => taskScheduler(pi), ...extensions] } as never);
+    extensionFactories: [(pi: ExtensionAPI) => taskScheduler(wrap(pi)), ...extensions] } as never);
   await resourceLoader.reload();
   const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"), modelsPath: join(agentDir, "models.json") });
   modelRuntime.registerNativeProvider(faux.provider);
@@ -54,5 +55,6 @@ export async function box(...extensions: ((pi: ExtensionAPI) => void)[]) {
   return { session, faux, cards, tab, data, notices, close };
 }
 
+export const pressed = (card: string, what: string): string => card.replace(/\n---\n$/, `\npress: ${JSON.stringify(what)}\n---\n`);
 export const users = (session: { messages: readonly { role: string; content?: unknown }[] }): string[] =>
   session.messages.filter((one) => one.role === "user").map((one) => (typeof one.content === "string" ? one.content : (one.content as { text?: string }[]).map((part) => part.text ?? "").join("")));
