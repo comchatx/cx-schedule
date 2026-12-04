@@ -46,8 +46,8 @@ it("names the scheduler as required for the Plugins page and carries no copy of 
   expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "package.json", "page/tasks.html", "skills/cx-schedule/SKILL.md"]);
 }, 60_000);
 
-it("declares its page for the board's tab 后台任务, the tab the extension writes its cards in", () => {
-  expect(manifest()["comchatx"]["board"]).toEqual({ tab: "后台任务", page: "page/tasks.html", name: { zh: "后台任务", en: "Background tasks" } });
+it("declares its page for the board's tab 后台任务, the tab the extension writes its cards in, and the commands its page calls", () => {
+  expect(manifest()["comchatx"]["board"]).toEqual({ tab: "后台任务", page: "page/tasks.html", name: { zh: "后台任务", en: "Background tasks" }, commands: ["cron", "bg"] });
   expect(readFileSync(join(ROOT, "extensions", "board-cards.ts"), "utf8")).toContain('export const TAB = "后台任务";');
 });
 

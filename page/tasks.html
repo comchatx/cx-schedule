@@ -8,7 +8,8 @@
   The package's page on the board, the tab 后台任务 / Background tasks, inside the board's frame. It lists the seller's scheduled
   tasks of the conversation cx has open, one row a task, read from the cards the package writes in the tab as that conversation's task
   file stands: the task's name, its schedule as stored, its last run and its next run, a key that runs it now and a switch that turns
-  it off and on. A row takes one press at a time.
+  it off and on. The keys call the scheduler's own `/cron` through the board (`cxBoard.command`); on a board without it they are
+  not drawn.
   The board hands the page its theme's values and the ready-made elements (`class="kit"`); what they do not give is below. The one
   theme value the board does not hand a page, the outline of what failed, is carried here, as the app's theme names it.
   The list leaves the place after it free: rows another package writes in this tab are not this page's.
@@ -146,15 +147,15 @@
     }
     if (facts.kind !== "task" || facts.type !== "schedule") return undefined;
     const last = facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at) } : undefined;
-    return pressedAs({ file, type: "schedule", press: typeof facts.press === "string" ? facts.press : undefined,
+    return ({ file, type: "schedule", id: typeof facts.id === "string" ? facts.id : "",
       name: typeof facts.name === "string" ? facts.name : "", schedule: facts.schedule && typeof facts.schedule === "object" ? facts.schedule : {},
       enabled: facts.enabled !== false, next: time(facts.next), last: last?.at === undefined ? undefined : last });
   }
-  /** A row as the seller's press leaves it while the press waits in its file for the package to do. */
-  function pressedAs(one) {
-    if (one.press === "off") return { ...one, enabled: false, next: undefined };
-    if (one.press === "on") return { ...one, enabled: true };
-    if (one.press === "run") return { ...one, was: one.last?.at, last: { status: "running", at: Date.now() } };
+  /** A row as its key draws it pressed, while the scheduler's command is out. */
+  function pressedAs(one, press) {
+    if (press === "off") return { ...one, enabled: false, next: undefined };
+    if (press === "on") return { ...one, enabled: true };
+    if (press === "run") return { ...one, last: { status: "running", at: Date.now() } };
     return one;
   }
   /** How a row stands: its prompt being handed to cx; off; its last run failed; else waiting for its next run. */
@@ -207,40 +208,30 @@
   // ---- The rows ----
   const page = document.getElementById("page");
   const cards = new Map();
-  /** The rows whose press is being written now: a row takes no other press while its own write is under way. */
-  const writing = new Set();
+  /** The rows whose command is out, each with what was pressed: the row is drawn pressed and takes no other press until pi answers. */
+  const calling = new Map();
+  /** Whether the board lets the page call a command; one that cannot leaves the cards without keys. */
+  let keyed = typeof board?.command === "function";
   const said = document.getElementById("said");
   const say = (words) => { said.textContent = ""; setTimeout(() => { said.textContent = words; }, 50); };
   const focusOn = (one, selector) => document.getElementById(one.file)?.querySelector(selector)?.focus({ preventScroll: true });
 
-  /** The card's file with the press in its head, in place of any it held, for the package to do. */
-  const withPress = (raw, press) => raw.replace(/^(---\r?\n)([\s\S]*?)(\r?\n---)/, (_, open, head, close) => `${open}${head.split(/\r?\n/).filter((line) => !line.startsWith("press: ")).join("\n")}\npress: ${JSON.stringify(press)}${close}`);
+  /** The scheduler's own words for each key (`/cron run|enable|disable <id>`). */
+  const VERBS = { run: "run", on: "enable", off: "disable" };
+  /** A press: the scheduler's command, called once on the seller's pi. Done, the card shows it when the package writes it; refused, the page says so. */
   async function pressOn(one, press) {
-    const was = cards.get(one.file);
-    if (was === undefined || was.press !== undefined || writing.has(one.file)) return;
-    writing.add(one.file);
-    cards.set(one.file, pressedAs({ ...was, press }));
+    if (calling.has(one.file) || !keyed) return;
+    calling.set(one.file, press);
     draw();
     try {
-      const raw = await board.read(one.file);
-      await board.write(one.file, withPress(raw, press));
-    } catch {
-      cards.set(one.file, was);
-      draw();
-      say(w().notDone);
+      await board.command("cron", `${VERBS[press]} ${one.id}`);
+    } catch (error) {
+      if (error?.message === "unavailable") keyed = false;
+      else say(w().notDone);
     } finally {
-      writing.delete(one.file);
+      calling.delete(one.file);
+      draw();
     }
-    read();
-  }
-  /**
-   * A card back from the package without the press its row held: the press went through where the card shows what it asked for (the
-   * switch as pressed; a run recorded since), and where it does not, the page says so.
-   */
-  function answered(before, card) {
-    if (before?.press === undefined || card?.press !== undefined) return;
-    const took = card !== undefined && (before.press === "run" ? card.last !== undefined && card.last.at !== before.was : card.enabled === (before.press === "on"));
-    if (!took) say(w().notDone);
   }
 
   /** The helper card's step marks, and a cross in a filled round for a failure. */
@@ -274,7 +265,7 @@
   function row(one) {
     const state = standing(one);
     const runs = one.enabled && state !== "running";
-    const keys = [
+    const keys = !keyed ? [] : [
       runs ? h("button", { type: "button", class: "hc-mark", "data-act": "run", "aria-label": w().named(w().run, one.name), title: w().run,
         onclick: () => { pressOn(one, "run"); focusOn(one, '[data-act="switch"]'); say(w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
       h("button", { type: "button", class: "tk-switch", role: "switch", "data-act": "switch", "aria-checked": String(one.enabled), "aria-label": one.name,
@@ -300,7 +291,7 @@
   function draw() {
     const focused = document.activeElement;
     const held = focused?.closest?.(".tk-row") ? { file: focused.closest(".tk-row").id, act: focused.dataset.act } : undefined;
-    const all = [...cards.values()];
+    const all = [...cards.values()].map((one) => (calling.has(one.file) ? pressedAs(one, calling.get(one.file)) : one));
     page.replaceChildren(...(all.length === 0 ? [h("p", { class: "board-empty", tabindex: "-1" }, w().empty)] : [list("schedule", schedules(all))]));
     if (held?.act) {
       const again = document.getElementById(held.file)?.querySelector(`[data-act="${held.act}"]`);
@@ -309,24 +300,23 @@
   }
 
   // ---- Reading the tab: every card file of this package's, again when the board says its files changed ----
+  /** The newest read begun: an older read answered after it is not drawn, so the rows are never older than the last change told. */
+  let reads = 0;
   async function read() {
+    const mine = ++reads;
     let listed;
     try { listed = await board.list(); } catch { return; }
     const ours = listed.filter((one) => one.file.startsWith("schedule-") && one.file.endsWith(".md"));
-    const names = new Set(ours.map((one) => one.file));
-    for (const [file, before] of [...cards]) if (!names.has(file) && !writing.has(file)) { answered(before, undefined); cards.delete(file); }
+    const now = new Map();
     await Promise.all(ours.map(async (one) => {
-      // A row whose press is being written stands as the press drew it.
-      if (writing.has(one.file)) return;
       let raw;
-      try { raw = await board.read(one.file); } catch { return; }
-      if (writing.has(one.file)) return;
-      const card = readCard(one.file, raw);
-      const before = cards.get(one.file);
-      answered(before, card);
-      if (card === undefined) cards.delete(one.file);
-      else cards.set(one.file, card);
+      try { raw = await board.read(one.file); } catch { raw = undefined; }
+      const card = raw === undefined ? cards.get(one.file) : readCard(one.file, raw);
+      if (card !== undefined) now.set(one.file, card);
     }));
+    if (mine !== reads) return;
+    cards.clear();
+    for (const [file, card] of now) cards.set(file, card);
     draw();
   }
   board.on("files", read);

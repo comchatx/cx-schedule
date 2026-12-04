@@ -44,17 +44,17 @@ export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], w
   const { session } = await createAgentSession({ cwd, agentDir, model: faux.getModel(), modelRuntime, resourceLoader, sessionManager: SessionManager.inMemory(cwd),
     settingsManager: SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } }) } as never);
   const notices: string[] = [];
+  const errors: string[] = [];
   const quiet = ["select", "confirm", "input", "onTerminalInput", "setStatus", "setWorkingMessage", "setWorkingVisible", "setWorkingIndicator", "setHiddenThinkingLabel",
     "setWidget", "setFooter", "setHeader", "setTitle", "pasteToEditor", "setEditorText", "getEditorText", "editor", "addAutocompleteProvider", "setEditorComponent",
     "getEditorComponent", "getAllThemes", "getTheme", "setTheme", "getToolsExpanded", "setToolsExpanded"];
-  const ui = { ...Object.fromEntries(quiet.map((name) => [name, () => undefined])), notify: (words: string) => { notices.push(words); } };
+  const ui = { ...Object.fromEntries(quiet.map((name) => [name, () => undefined])), notify: (words: string, kind?: string) => { notices.push(words); if (kind === "error") errors.push(words); } };
   await session.bindExtensions({ uiContext: ui } as never);
   const tab = join(person, TAB);
   const cards = (): Record<string, string> => { try { return Object.fromEntries(readdirSync(tab).filter((one) => one.endsWith(".md")).map((one) => [one, readFileSync(join(tab, one), "utf8")])); } catch { return {}; } };
   const close = async (): Promise<void> => { await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" } as never); session.dispose(); };
-  return { session, faux, cards, tab, data, notices, close };
+  return { session, faux, cards, tab, data, notices, errors, close };
 }
 
-export const pressed = (card: string, what: string): string => card.replace(/\n---\n$/, `\npress: ${JSON.stringify(what)}\n---\n`);
 export const users = (session: { messages: readonly { role: string; content?: unknown }[] }): string[] =>
   session.messages.filter((one) => one.role === "user").map((one) => (typeof one.content === "string" ? one.content : (one.content as { text?: string }[]).map((part) => part.text ?? "").join("")));
