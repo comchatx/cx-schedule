@@ -43,7 +43,7 @@
         "zh": "后台任务",
         "en": "Background tasks"
       },
-      "commands": ["cron", "bg"]
+      "commands": ["cron", "bg", "cx-background"]
     }
   },
   "homepage": "https://github.com/comchatx/cx-schedule#readme",

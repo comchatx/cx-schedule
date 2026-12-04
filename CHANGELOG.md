@@ -9,7 +9,7 @@
   - the next run;
   - a run-now key and an on/off switch.
 - A new extension, `extensions/board-cards.ts`, writes one card a task in that tab from the one task file this conversation's scheduler holds, and writes it again when the file changes. It reads no other task file and keeps no record of its own.
-- The page's run-now key and switch call the scheduler's own `/cron run`, `/cron enable` and `/cron disable` through the board's `cxBoard.command`, which runs them on the seller's pi with no message and nothing in the chat. The package declares `comchatx.board.commands: ["cron", "bg"]`.
+- The page's run-now key and switch call the scheduler's own `/cron run`, `/cron enable` and `/cron disable` through the board's `cxBoard.command`, which runs them on the seller's pi with no message and nothing in the chat. The package declares `comchatx.board.commands: ["cron", "bg", "cx-background"]`.
   - A refused call says main's line 「没有成功，请重试。」; a handled one says nothing, and the card follows the file.
   - On a board without `cxBoard.command` the cards are drawn without keys.
 - `@amaster.ai/pi-shared` is a dependency, pinned to the scheduler's, so the scheduler's directory is read from its own setting.
