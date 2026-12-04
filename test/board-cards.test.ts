@@ -227,8 +227,9 @@ it("at session start replaces the tab's cards by this conversation's, follows th
   try {
     ext.start();
     expect(Object.keys(box.cards())).toEqual([CARD]);
-    box.put([task({ name: "second" })]);
-    await vi.waitFor(() => expect(box.cards()[CARD]).toContain('"second"'));
+    // A change made the instant a watch begins can go unseen on some systems (macOS's FSEvents): the file is written again until the
+    // watch is shown live by the card following it.
+    await vi.waitFor(() => { box.put([task({ name: "second" })]); expect(box.cards()[CARD]).toContain('"second"'); }, { timeout: 5_000, interval: 50 });
     ext.stop();
     box.put([task({ name: "after stop" })]);
     await new Promise((done) => setTimeout(done, 80));
