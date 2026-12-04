@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-schedule",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Lets cx do things for you at the times you set.",
   "license": "MIT",
   "author": "ComChatX",
@@ -43,6 +43,12 @@
         "zh": "后台任务",
         "en": "Background tasks"
       }
+    },
+    "notices": {
+      "cx-schedule.run": {
+        "zh": "定时任务",
+        "en": "Scheduled tasks"
+      }
     }
   },
   "homepage": "https://github.com/comchatx/cx-schedule#readme",
@@ -57,7 +63,8 @@
   "type": "module",
   "pi": {
     "extensions": [
-      "./extensions/board-cards.ts"
+      "./extensions/board-cards.ts",
+      "./extensions/run-notice.ts"
     ],
     "skills": [
       "./skills"

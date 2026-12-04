@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- A scheduled run reaches cx as the package's notice, headed 定时任务 (Scheduled tasks) by `comchatx.notices`, in place of a message in the seller's name.
+  - A new extension, `extensions/run-notice.ts`, takes the scheduler's message at pi's `input`. It does so only for an extension's message whose words are the prompt of a task of this conversation that the task file shows as handing its prompt over now.
+  - It sends the prompt again as `customType: "cx-schedule.run"`, which starts cx's turn as before.
+  - Words the seller types are never taken.
+
 ## 0.4.0
 
 - The board gains the tab 后台任务 (Background tasks), the package's page `page/tasks.html`. It lists the seller's scheduled tasks under 定时任务, one row each, with:
