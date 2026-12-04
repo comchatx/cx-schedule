@@ -23,34 +23,24 @@ The tab 后台任务 is declared in `comchatx.board` and drawn by `page/tasks.ht
 **The cards**
 - **One truth: this conversation's file.** A card is a view of the one task file the scheduler of this pi's conversation holds: `tasks-<sha256 of the conversation's id>.json` in the directory its `pi-scheduler.dataDir` setting names. The extension finds it by the scheduler's own name for it and its own reader (`@amaster.ai/pi-shared/settings`). It lists no directory and reads no other task file. In an organisation the directory is the tree's, so a member's board shows only what that member's open conversation scheduled. The extension keeps no record of its own.
 - **What a card carries.** Only what the signed sheet draws: the name (else the prompt's first line), the type and the schedule as stored, whether it is on, the next run, and the last run's result. For a failure the time is that run's own start in `runHistory`, since the scheduler writes no `lastRunAt` for a failure.
-- **One sync writes them.** One function, `sync`, is the only code that reads the tab or writes a card. It takes every press on the cards and dispatches each, and only then mirrors the task file onto the cards, leaving any card whose press it did not take.
-  - Each trigger only asks for a sync: `session_start`, a change in the scheduler's directory, a change in the tab (`fs.watch`). Syncs run one after another.
-  - A sync belongs to the session that started it. Once that session ends, it sends and writes nothing more.
-  - At each session start the tab's cards are replaced by this conversation's. A card whose task is not in the file is removed.
-  - Each watcher is kept as it is made, closed at shutdown, and closed on an error. A lost event is mended by the next event that is delivered, or by the next session start; no timer rescans. While the tab's watcher is lost, a new press waits for one of those.
-  - Two pis for one person would share one tab, and the last to sync draws it. Nothing is built for this: the platform opens one.
+- **When they are written.** At each `session_start` the tab's cards are replaced by this conversation's, a card whose task is not in the file removed; again at each change of the scheduler's directory (`fs.watch`) while the session lasts. The extension lists the tab's files to find its own cards and reads each of them to compare with what it would write; it takes no instruction from the tab.
+  - The watcher is closed at shutdown and on an error. A missed event is mended at the next event on a live watcher, else at the next session start; no timer rescans.
+  - Two pis for one person would share one tab, and the last to write draws it. Nothing is built for this: the platform opens one.
   - The tab's other files are not the package's and are left alone: a later package's rows may stand there.
 - **Other conversations.** A task of another conversation runs only while that conversation is open, and is listed only then.
 - **A large file.** The task file is read whole, as the scheduler itself reads it. A file of many megabytes slows each read; nothing bounds it.
 - **Helpers.** Nothing is done in a helper's process (`PI_SUBAGENT_CHILD=1`).
 
-**The presses**
-- **How they reach the scheduler.** The page writes `press: "run" | "on" | "off"` into the card. The extension does it through the scheduler's own command, `/cron run|enable|disable <id>`, sent by `pi.sendUserMessage(text, { expandPromptTemplates: true })`. pi then runs the command's handler and records no message. The scheduler's instance is private to its extension, its tools are the model's, and its store reads its file once, so no other road reaches it.
-- **What is sent.** Only where:
-  - the card's file is `schedule-<id>.md` for the id it carries;
-  - that id is a task in this conversation's file;
-  - `cron` is a registered extension command.
-
-  Otherwise nothing is sent: an unregistered command would reach pi as plain words.
-- **What the seller sees.** Each press shows the scheduler's own notice in the chat for a moment, in English: `Triggered: <name>`, `Enabled: <name>`, `Disabled: <name>`.
-- **When a press ends.** The task file alone acknowledges a press; the command's return and its notice do not. A press is done once and never sent again.
-  - A switch ends at once, because its command writes the file before it returns. It went through where `enabled` is as pressed.
-  - A run ends when the scheduler records it in `runHistory`, which it writes after its command returns. It waits for that up to `RUN_WAIT_MS` (3 s), at each change of the directory.
-  - Every press then has its card written again as the file stands, without the press. That includes a press the file did not acknowledge, one refused before it was sent, and one whose command threw (pi takes a command's throw and returns).
-  - Where the task stands as it stood, the page says main's line 「没有成功，请重试。」 / "That did not go through. Try again."
-- **The card is the only record of a press.** A row waits exactly while its card carries the press. When the card comes back without it, the row is free, and the page reads the outcome from the card: the switch as pressed, or a run recorded since. Otherwise it says the failure line, as it does for a row whose card is gone under its press.
-  - The page compares no file times.
-  - The only state it keeps of its own is the moment its own write is under way.
+**The keys**
+- **They call the scheduler's own command.** ▶ calls `cxBoard.command("cron", "run <id>")`, the switch `"enable <id>"` or `"disable <id>"`: the scheduler's `/cron` words, run on the seller's pi as a command, with no message and nothing drawn in the chat (the platform's `command`, `parts/board-asks.md` §1).
+  - The package declares `comchatx.board.commands: ["cron", "bg", "cx-background"]`. Its page calls only `cron` today. `bg` (`/bg kill <id>`) and `cx-background` (`remove <key>`, the × on an ended row) are reserved for the background rows another package will write in the tab; where nothing registers them, no such row stands. No press is written into a card, and nothing in the package takes one.
+- **What the seller sees.** While pi has the call, the row is drawn as the key pressed it: the switch turned, ▶ turning; the row takes no other press until pi answers. Answered `handled`, nothing is said: the card changes when the scheduler's file does. Refused, the page says main's line 「没有成功，请重试。」 / "That did not go through. Try again." and the row is drawn as its card stands. The scheduler answers a task it does not hold by an error notice, `Task not found: <id>`, which the platform hands the page as a refusal.
+- **Between the answer and the card.** A switch's command writes the file before it returns, so the card follows within the watcher's delivery; until then the row shows the card as it stood. A run's card turns once the scheduler writes it as running, a moment after its command returns, and ends with its result.
+- **A run the scheduler declines** (its task turned off meanwhile) is still `handled`: its command answers `Triggered:` and runs nothing. The card stays as it stands; nothing is said.
+- **A key acts on the row its file names.** The id a key sends is taken from the card's file name, `schedule-<id>.md`. Keys are drawn only where the card's own `id` agrees with that name, so a card changed or copied under another name has none. Whether the task still exists is the scheduler's to say.
+- **■ on a background row** (another package's) sends pi-background's bare job id. A press from a page not yet redrawn after a reload, when a new job has taken that id, stops the new job. That page draws ■ only on a row whose card reads running; nothing more is built for it.
+- **On a board without the opening** (`typeof cxBoard.command !== "function"`, or a call answered `unavailable`), the cards are drawn without keys, and the running announcement is cleared with them.
+- **The rows are the newest read.** The board answers reads in any order; a read begun before another and answered after it is not drawn.
 
 **The page**
 - The page leaves the place after its list free; the background-command group is not drawn.
@@ -89,7 +79,7 @@ npm test
   - the manifest naming the scheduler as required, the board's page declared, and `@amaster.ai/pi-shared` pinned to the scheduler's;
   - a tarball holding the skill, the extensions and the page.
 - `test/board-cards.test.ts` covers the extension on fixture task files.
-- `test/board.pi.test.ts` runs pi 1.7.0 in-process on pi-ai's faux provider, with no vendor called. It loads the scheduler the box installs (a development dependency) and this extension, and checks each press against the scheduler's own file.
+- `test/board.pi.test.ts` runs pi 1.7.0 in-process on pi-ai's faux provider, with no vendor called. It loads the scheduler the box installs (a development dependency) and this extension, and checks each key's `/cron` words, as the board's `command` hands them to pi, against the scheduler's own file.
 - `test/page.dom.test.ts` loads the page in happy-dom, with the board's bridge stood in for.
 - `test/run-notice.test.ts` covers the run's match on fixture task files.
 - `test/run-notice.pi.test.ts` runs a scheduled run through the real scheduler in-process: it reaches cx as the notice, the same words typed stay the seller's, and a helper's process is left alone.
