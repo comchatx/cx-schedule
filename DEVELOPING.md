@@ -21,18 +21,32 @@ It is one skill, and a page on the board with the extension that writes the page
 The tab 后台任务 is declared in `comchatx.board` and drawn by `page/tasks.html`. Its rows are cards that `extensions/board-cards.ts` writes in the tab, `schedule-<task id>.md`, with no model call.
 
 **The cards**
-- **One truth.** A card is a view of the scheduler's own task file, `tasks-<sha256 of the conversation's id>.json` in the directory its `pi-scheduler.dataDir` setting names, read by the scheduler's own reader (`@amaster.ai/pi-shared/settings`). The extension keeps no record of its own.
+- **One truth: this conversation's file.** A card is a view of the one task file the scheduler of this pi's conversation holds: `tasks-<sha256 of the conversation's id>.json` in the directory its `pi-scheduler.dataDir` setting names. The extension finds it by the scheduler's own name for it and its own reader (`@amaster.ai/pi-shared/settings`). It lists no directory and reads no other task file. In an organisation the directory is the tree's, so a member's board shows only what that member's open conversation scheduled. The extension keeps no record of its own.
 - **What a card carries.** Only what the signed sheet draws: the name (else the prompt's first line), the type and the schedule as stored, whether it is on, the next run, and the last run's result. For a failure the time is that run's own start in `runHistory`, since the scheduler writes no `lastRunAt` for a failure.
-- **When it is written.** Again whenever the scheduler's directory changes (`fs.watch`). A card whose task is gone is removed. The tab's other files are not the package's and are left alone: a later package's rows may stand there.
-- **Every conversation.** Every conversation's tasks are listed. A card says whether its conversation is the one this pi holds (`held`), the conversation's key being the scheduler's own. When the seller opens another conversation, `session_start` writes the cards again: the rows of the newly open conversation gain ▶ and a switch that turns, and the others lose them. A row whose conversation is not open has no ▶, and its switch cannot be turned. Only that conversation's scheduler acts, and it runs only while its conversation is open.
+- **When it is written.**
+  - At each `session_start`, the tab's cards are replaced by this conversation's. A card whose task is not in the file is removed.
+  - Again whenever the scheduler's directory changes (`fs.watch`), and after each press.
+  - Each watcher is kept as it is made, closed at shutdown, and closed on an error. A lost file event is mended at the next session start or press; no timer rescans.
+  - The tab's other files are not the package's and are left alone: a later package's rows may stand there.
+- **Other conversations.** A task of another conversation runs only while that conversation is open, and is listed only then.
+- **A large file.** The task file is read whole, as the scheduler itself reads it. A file of many megabytes slows each read; nothing bounds it.
 - **Helpers.** Nothing is done in a helper's process (`PI_SUBAGENT_CHILD=1`).
 
 **The presses**
 - **How they reach the scheduler.** The page writes `press: "run" | "on" | "off"` into the card. The extension does it through the scheduler's own command, `/cron run|enable|disable <id>`, sent by `pi.sendUserMessage(text, { expandPromptTemplates: true })`. pi then runs the command's handler and records no message. The scheduler's instance is private to its extension, its tools are the model's, and its store reads its file once, so no other road reaches it.
+- **What is sent.** Only where:
+  - the card's file is `schedule-<id>.md` for the id it carries;
+  - that id is a task in this conversation's file;
+  - `cron` is a registered extension command.
+
+  Otherwise nothing is sent: an unregistered command would reach pi as plain words.
 - **What the seller sees.** Each press shows the scheduler's own notice in the chat for a moment, in English: `Triggered: <name>`, `Enabled: <name>`, `Disabled: <name>`.
-- **When a press ends.** The card is written again without the press when the scheduler writes its file.
-  - Where a switch's command leaves the task as it was, the card is written again at once. The page then says main's line 「没有成功，请重试。」 / "That did not go through. Try again."
-  - A run-now the scheduler does not take, because its scheduler is idle while another process holds that conversation's lock, keeps the turning mark until the task file next changes. It is rare, and nothing is lost by it.
+- **When a press ends.** The task file alone acknowledges a press; the command's return and its notice do not. A press is done once and never sent again.
+  - A switch ends at once, because its command writes the file before it returns. It went through where `enabled` is as pressed.
+  - A run ends when the scheduler records it in `runHistory`, which it writes after its command returns. It waits for that up to `RUN_WAIT_MS` (3 s), at each change of the directory.
+  - Every press then has its card written again as the file stands, without the press. That includes a press the file did not acknowledge, one refused before it was sent, and one whose command threw (pi takes a command's throw and returns).
+  - Where the task stands as it stood, the page says main's line 「没有成功，请重试。」 / "That did not go through. Try again."
+- **One press a row.** The page takes no second press on a row until the card has come back, written after the press, without it. So the last press is the last write. A read of the card before the press was written leaves the row as the press drew it.
 
 **The page**
 - The page leaves the place after its list free; the background-command group is not drawn.

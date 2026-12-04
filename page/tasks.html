@@ -6,9 +6,9 @@
 <title>后台任务</title>
 <!--
   The package's page on the board, the tab 后台任务 / Background tasks, inside the board's frame. It lists the seller's scheduled
-  tasks, one row a task, read from the cards the package writes in the tab as the scheduler's task files stand: the task's name, its
-  schedule as stored, its last run and its next run, a key that runs it now and a switch that turns it off and on. A row whose
-  conversation is not the one cx has open has no run key and a switch that cannot be turned: only that conversation's scheduler acts.
+  tasks of the conversation cx has open, one row a task, read from the cards the package writes in the tab as that conversation's task
+  file stands: the task's name, its schedule as stored, its last run and its next run, a key that runs it now and a switch that turns
+  it off and on. A row takes one press at a time.
   The board hands the page its theme's values and the ready-made elements (`class="kit"`); what they do not give is below. The one
   theme value the board does not hand a page, the outline of what failed, is carried here, as the app's theme names it.
   The list leaves the place after it free: rows another package writes in this tab are not this page's.
@@ -146,7 +146,7 @@
     }
     if (facts.kind !== "task" || facts.type !== "schedule") return undefined;
     const last = facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at) } : undefined;
-    return pressedAs({ file, type: "schedule", press: typeof facts.press === "string" ? facts.press : undefined, held: facts.held === true,
+    return pressedAs({ file, type: "schedule", press: typeof facts.press === "string" ? facts.press : undefined,
       name: typeof facts.name === "string" ? facts.name : "", schedule: facts.schedule && typeof facts.schedule === "object" ? facts.schedule : {},
       enabled: facts.enabled !== false, next: time(facts.next), last: last?.at === undefined ? undefined : last });
   }
@@ -207,7 +207,10 @@
   // ---- The rows ----
   const page = document.getElementById("page");
   const cards = new Map();
-  /** The presses this page made that wait for the package, by card: what was pressed, so a card back without it can tell. */
+  /**
+   * The presses this page made that wait for the package, one a row, by card: what was pressed and the card's time once the press was
+   * written, so a card back without it, written after it, can tell; a row takes no other press until then.
+   */
   const waiting = new Map();
   const said = document.getElementById("said");
   const say = (words) => { said.textContent = ""; setTimeout(() => { said.textContent = words; }, 50); };
@@ -217,13 +220,14 @@
   const withPress = (raw, press) => raw.replace(/^(---\r?\n)([\s\S]*?)(\r?\n---)/, (_, open, head, close) => `${open}${head.split(/\r?\n/).filter((line) => !line.startsWith("press: ")).join("\n")}\npress: ${JSON.stringify(press)}${close}`);
   async function pressOn(one, press) {
     const was = cards.get(one.file);
-    if (was === undefined) return;
-    waiting.set(one.file, { press, last: was.last?.at });
+    if (was === undefined || waiting.has(one.file)) return;
+    const asked = { press, last: was.last?.at };
+    waiting.set(one.file, asked);
     cards.set(one.file, pressedAs({ ...was, press }));
     draw();
     try {
       const raw = await board.read(one.file);
-      await board.write(one.file, withPress(raw, press));
+      asked.wrote = (await board.write(one.file, withPress(raw, press))).modified;
     } catch {
       waiting.delete(one.file);
       cards.set(one.file, was);
@@ -270,11 +274,11 @@
   const turn = (one) => { pressOn(one, one.enabled ? "off" : "on"); focusOn(one, '[data-act="switch"]'); };
   function row(one) {
     const state = standing(one);
-    const runs = one.held && one.enabled && state !== "running";
+    const runs = one.enabled && state !== "running";
     const keys = [
       runs ? h("button", { type: "button", class: "hc-mark", "data-act": "run", "aria-label": w().named(w().run, one.name), title: w().run,
         onclick: () => { pressOn(one, "run"); focusOn(one, '[data-act="switch"]'); say(w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
-      h("button", { type: "button", class: "tk-switch", role: "switch", "data-act": "switch", "aria-checked": String(one.enabled), "aria-label": one.name, disabled: !one.held,
+      h("button", { type: "button", class: "tk-switch", role: "switch", "data-act": "switch", "aria-checked": String(one.enabled), "aria-label": one.name,
         onclick: () => turn(one),
         onkeydown: (event) => { if (event.key === " ") { event.preventDefault(); if (!event.repeat) turn(one); } },
         onkeyup: (event) => { if (event.key === " ") event.preventDefault(); } }, h("i", { "aria-hidden": "true" })),
@@ -301,7 +305,7 @@
     page.replaceChildren(...(all.length === 0 ? [h("p", { class: "board-empty", tabindex: "-1" }, w().empty)] : [list("schedule", schedules(all))]));
     if (held?.act) {
       const again = document.getElementById(held.file)?.querySelector(`[data-act="${held.act}"]`);
-      (again && !again.disabled ? again : document.getElementById(held.file)?.querySelector('[data-act="switch"]:not(:disabled)'))?.focus({ preventScroll: true });
+      (again ?? document.getElementById(held.file)?.querySelector('[data-act="switch"]'))?.focus({ preventScroll: true });
     }
   }
 
@@ -319,6 +323,9 @@
       try { raw = await board.read(one.file); } catch { return; }
       const card = readCard(one.file, raw);
       if (card === undefined) { cards.delete(one.file); return; }
+      // A card read before the page's own press was written stands as the press leaves it.
+      const asked = waiting.get(one.file);
+      if (asked !== undefined && (asked.wrote === undefined || one.modified <= asked.wrote)) { cards.set(one.file, { ...pressedAs({ ...card, press: asked.press }), modified: one.modified }); return; }
       answered(card);
       cards.set(one.file, { ...card, modified: one.modified });
     }));
