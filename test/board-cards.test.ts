@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { boardCards, cardOf, cardText, conversationKey, dataDirOf, mirror, press, readPress, TAB, tasksFile, type Presser } from "../extensions/board-cards.js";
+import { boardCards, cardOf, cardText, conversationKey, dataDirOf, mirror, readPress, sync, TAB, tasksFile, type Board } from "../extensions/board-cards.js";
 import { scratch } from "./pi.js";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -35,7 +35,7 @@ const pressed = (card: string, what: string): string => card.replace(/\n---\n$/,
 /** pi as the press needs it: `/cron` registered unless said otherwise, and what the command does to the file. */
 const pi = (does: (text: string) => void = () => {}, commands = [{ name: "cron", source: "extension" }]) => {
   const sent: string[] = [];
-  return { sent, pi: { sendUserMessage: async (text: string) => { sent.push(text); does(text); }, getCommands: () => commands } as unknown as Presser["pi"] };
+  return { sent, pi: { sendUserMessage: async (text: string) => { sent.push(text); does(text); }, getCommands: () => commands } as unknown as Board["pi"] };
 };
 
 it("reads each row of the sheet's table from the task as the scheduler stores it, and nothing else", () => {
@@ -102,12 +102,16 @@ it("draws no card from a malformed or missing file, and twenty tasks make twenty
   expect(box.cards()).toEqual({});
 });
 
-/** The press as the extension takes it: the card with the press written in, and the task file's next change a resolved wait. */
-async function pressing(box: ReturnType<typeof tree>, what: string, p: ReturnType<typeof pi>, file = CARD) {
+/** The board of one session, as the sync is handed it: live unless said, the task file's next change a resolved wait unless said. */
+const boardOf = (box: ReturnType<typeof tree>, p: ReturnType<typeof pi>, more: Partial<Board> = {}): Board =>
+  ({ pi: p.pi, tasks: box.own, person: box.person, live: () => true, changed: async () => {}, ...more });
+
+/** The press as the page leaves it on the card, then one sync. */
+async function pressing(box: ReturnType<typeof tree>, what: string, p: ReturnType<typeof pi>, file = CARD, more: Partial<Board> = {}) {
   mirror(box.own, box.person);
   const raw = pressed(readFileSync(join(box.tab, CARD), "utf8"), what);
   writeFileSync(join(box.tab, file), raw);
-  await press({ pi: p.pi, tasks: box.own, person: box.person, changed: async () => {} }, file, raw);
+  await sync(boardOf(box, p, more));
 }
 
 it("turns a task off and on by the scheduler's /cron disable and enable, acknowledged by the file, the card then without the press", async () => {
@@ -133,13 +137,9 @@ it("ends a switch the scheduler left as it was: the card back as the file stands
 it("acknowledges a run by the run the scheduler records, which it writes after its command returns", async () => {
   const box = tree({ [A]: [task()] });
   const p = pi();
-  mirror(box.own, box.person);
-  const raw = pressed(readFileSync(join(box.tab, CARD), "utf8"), "run");
-  writeFileSync(join(box.tab, CARD), raw);
-  // The scheduler records the run at the file's next change after its command returned.
   let waits = 0;
   const changed = async () => { waits++; box.put([task({ lastStatus: "running", runHistory: [{ id: "r", status: "running", message: "Run started", createdAt: T }] })]); };
-  await press({ pi: p.pi, tasks: box.own, person: box.person, changed }, CARD, raw);
+  await pressing(box, "run", p, CARD, { changed });
   expect([p.sent, waits]).toEqual([[`/cron run ${ID}`], 1]);
   expect(box.cards()[CARD]).toContain('"status":"running"');
   expect(box.cards()[CARD]).not.toContain("press:");
@@ -149,11 +149,7 @@ it("ends a run the scheduler never records once its wait is over, and does not s
   vi.useFakeTimers();
   const box = tree({ [A]: [task({ enabled: false })] });
   const p = pi();
-  mirror(box.own, box.person);
-  const raw = pressed(readFileSync(join(box.tab, CARD), "utf8"), "run");
-  writeFileSync(join(box.tab, CARD), raw);
-  const changed = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
-  const done = press({ pi: p.pi, tasks: box.own, person: box.person, changed }, CARD, raw);
+  const done = pressing(box, "run", p, CARD, { changed: (ms) => new Promise<void>((over) => setTimeout(over, ms)) });
   await vi.advanceTimersByTimeAsync(3_000);
   await done;
   expect(p.sent).toEqual([`/cron run ${ID}`]);
@@ -178,15 +174,42 @@ it("sends nothing where the card's file is not the one its id names, the id is n
     const box = tree(files);
     if (what === "an id no task of this conversation holds") {
       mirror(box.own, box.person);
-      const raw = pressed(readFileSync(join(box.tab, CARD), "utf8"), "off");
+      writeFileSync(join(box.tab, CARD), pressed(readFileSync(join(box.tab, CARD), "utf8"), "off"));
       box.put([task({ id: "else" })]);
-      await press({ pi: p.pi, tasks: box.own, person: box.person, changed: async () => {} }, CARD, raw);
+      await sync(boardOf(box, p));
     } else {
       await pressing(box, "off", p, file);
     }
     expect([what, p.sent]).toEqual([what, []]);
     expect(Object.values(box.cards()).some((one) => one.includes("press:"))).toBe(false);
   }
+});
+
+it("a mirror never runs over a press it has not taken: a press written while a sync dispatches another stays for the next sync", async () => {
+  const box = tree({ [A]: [task(), task({ id: "a-2", name: "Second" })] });
+  mirror(box.own, box.person);
+  const second = join(box.tab, "schedule-a-2.md");
+  // While the first press is dispatched, the page writes a press on the second row.
+  const p = pi((text) => { if (text.includes(ID)) writeFileSync(second, pressed(readFileSync(second, "utf8"), "off")); });
+  writeFileSync(join(box.tab, CARD), pressed(readFileSync(join(box.tab, CARD), "utf8"), "off"));
+  await sync(boardOf(box, p));
+  expect(p.sent).toEqual([`/cron disable ${ID}`]);
+  expect(readFileSync(second, "utf8")).toContain('press: "off"');
+  await sync(boardOf(box, p));
+  expect(p.sent).toEqual([`/cron disable ${ID}`, "/cron disable a-2"]);
+  expect(readFileSync(second, "utf8")).not.toContain("press:");
+});
+
+it("a sync whose session has ended sends and writes nothing more", async () => {
+  const box = tree({ [A]: [task()] });
+  let live = true;
+  const p = pi(() => { live = false; });
+  mirror(box.own, box.person);
+  const raw = pressed(readFileSync(join(box.tab, CARD), "utf8"), "run");
+  writeFileSync(join(box.tab, CARD), raw);
+  await sync(boardOf(box, p, { live: () => live }));
+  expect(p.sent).toEqual([`/cron run ${ID}`]);
+  expect(readFileSync(join(box.tab, CARD), "utf8")).toBe(raw);
 });
 
 it("finds the scheduler's directory by the scheduler's own setting, else its default", () => {
@@ -203,7 +226,7 @@ it("finds the scheduler's directory by the scheduler's own setting, else its def
 });
 
 /** The extension on a stand-in pi, its hooks by name, in a box whose settings point the scheduler at the fixture's directory. */
-function hooked(box: ReturnType<typeof tree>, sessionId = "conversation-a") {
+function hooked(box: ReturnType<typeof tree>, p: ReturnType<typeof pi> = pi()) {
   const agent = join(box.root, "agent");
   mkdirSync(agent, { recursive: true });
   writeFileSync(join(agent, "settings.json"), JSON.stringify({ "pi-scheduler": { dataDir: box.data } }));
@@ -212,9 +235,9 @@ function hooked(box: ReturnType<typeof tree>, sessionId = "conversation-a") {
   vi.stubEnv("PI_AGENT_HOME", agent);
   vi.stubEnv("CX_PERSON_FACTS", `Their board directory is ${box.person}/.`);
   const hooks = new Map<string, (event: unknown, ctx: unknown) => void>();
-  boardCards({ on: (name: string, hook: (event: unknown, ctx: unknown) => void) => hooks.set(name, hook), sendUserMessage: async () => {}, getCommands: () => [] } as never);
+  boardCards({ ...(p.pi as object), on: (name: string, hook: (event: unknown, ctx: unknown) => void) => hooks.set(name, hook) } as never);
   return {
-    start: () => hooks.get("session_start")!({}, { cwd: box.root, sessionManager: { getSessionId: () => sessionId } }),
+    start: (sessionId = "conversation-a") => hooks.get("session_start")!({}, { cwd: box.root, sessionManager: { getSessionId: () => sessionId } }),
     stop: () => hooks.get("session_shutdown")!({}, {}),
   };
 }
@@ -226,7 +249,7 @@ it("at session start replaces the tab's cards by this conversation's, follows th
   const ext = hooked(box);
   try {
     ext.start();
-    expect(Object.keys(box.cards())).toEqual([CARD]);
+    await vi.waitFor(() => expect(Object.keys(box.cards())).toEqual([CARD]));
     // A change made the instant a watch begins can go unseen on some systems (macOS's FSEvents): the file is written again until the
     // watch is shown live by the card following it.
     await vi.waitFor(() => { box.put([task({ name: "second" })]); expect(box.cards()[CARD]).toContain('"second"'); }, { timeout: 5_000, interval: 50 });
@@ -235,7 +258,53 @@ it("at session start replaces the tab's cards by this conversation's, follows th
     await new Promise((done) => setTimeout(done, 80));
     expect(box.cards()[CARD]).toContain('"second"');
     ext.start();
-    expect(box.cards()[CARD]).toContain('"after stop"');
+    await vi.waitFor(() => expect(box.cards()[CARD]).toContain('"after stop"'));
+  } finally {
+    ext.stop();
+  }
+});
+
+it("a press still under way when its session ends writes nothing for it after the next session has drawn its own", async () => {
+  const box = tree({ [A]: [task()], [B]: [task({ id: "b-1", name: "Conversation B's task" })] });
+  let release!: () => void;
+  const p = pi();
+  const slow = { ...p, pi: { ...p.pi, sendUserMessage: async (text: string) => { p.sent.push(text); await new Promise<void>((done) => { release = done; }); } } as Board["pi"] };
+  const ext = hooked(box, slow);
+  try {
+    ext.start("conversation-a");
+    await vi.waitFor(() => expect(Object.keys(box.cards())).toEqual([CARD]));
+    writeFileSync(join(box.tab, CARD), pressed(readFileSync(join(box.tab, CARD), "utf8"), "run"));
+    await vi.waitFor(() => { writeFileSync(join(box.tab, ".poke"), String(Date.now())); expect(p.sent).toEqual([`/cron run ${ID}`]); }, { timeout: 5_000, interval: 50 });
+    ext.stop();
+    ext.start("conversation-b");
+    await vi.waitFor(() => expect(Object.keys(box.cards())).toEqual(["schedule-b-1.md"]));
+    release();
+    await new Promise((done) => setTimeout(done, 100));
+    expect(Object.keys(box.cards())).toEqual(["schedule-b-1.md"]);
+  } finally {
+    ext.stop();
+  }
+});
+
+it("a change of another task file before the tab's own event still has the press taken, never erased", async () => {
+  const box = tree({ [A]: [task()], [B]: [task({ id: "b-1" })] });
+  const p = pi((text) => box.put([task({ enabled: !text.startsWith("/cron disable") })]));
+  (p.pi as { getCommands: () => unknown[] }).getCommands = () => [{ name: "cron", source: "extension" }];
+  const ext = hooked(box, p);
+  try {
+    ext.start();
+    await vi.waitFor(() => expect(Object.keys(box.cards())).toEqual([CARD]));
+    const raw = pressed(readFileSync(join(box.tab, CARD), "utf8"), "off");
+    // Another conversation's file changes, and the press lands, in that order, until the watches are live and the press is taken.
+    await vi.waitFor(() => {
+      if (!readFileSync(join(box.tab, CARD), "utf8").includes("enabled: false")) {
+        writeFileSync(join(box.data, `tasks-${B}.json`), JSON.stringify([task({ id: "b-1", name: String(Date.now()) })]));
+        if (!readFileSync(join(box.tab, CARD), "utf8").includes("press:")) writeFileSync(join(box.tab, CARD), raw);
+      }
+      expect(box.cards()[CARD]).toContain("enabled: false");
+    }, { timeout: 5_000, interval: 50 });
+    expect(p.sent).toEqual([`/cron disable ${ID}`]);
+    expect(box.cards()[CARD]).not.toContain("press:");
   } finally {
     ext.stop();
   }
