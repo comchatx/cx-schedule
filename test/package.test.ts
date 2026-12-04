@@ -9,10 +9,10 @@ const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SCHEDULER = "@amaster.ai/pi-task-scheduler";
 const manifest = (): Record<string, any> => JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 
-it("the pinned pi loads the one skill named for the package, and no extension", async () => {
+it("the pinned pi loads the one skill named for the package, and its one extension, which writes the board's cards", async () => {
   const { loader, extensions, errors } = await loadPackage(ROOT);
   expect(errors).toEqual([]);
-  expect(extensions).toEqual([]);
+  expect(extensions.map((one) => one.path)).toEqual([join(ROOT, "extensions", "board-cards.ts")]);
   const skills = loader.getSkills();
   expect(skills.diagnostics).toEqual([]);
   expect(skills.skills.map((skill) => [skill.name, skill.filePath])).toEqual([["cx-schedule", join(ROOT, "skills", "cx-schedule", "SKILL.md")]]);
@@ -28,19 +28,28 @@ it("is @comchatx/cx-schedule, and its skill says how it installs, that it needs 
   // What the signed README says of a time that falls while the computer is off.
   expect(body).toContain("A task whose time falls while the box sleeps does not run, and does not wake the box");
   expect(body).toContain("`/tenant/.pi/pi-scheduler/`");
+  // What the scheduler does with a once-task whose time passed while the box slept.
+  expect(body).toContain("a `once` task whose time passed loses its next time and never runs; it is not marked `error` for the miss");
 });
 
-it("names the scheduler as required for the Plugins page and carries no copy of it", () => {
+it("names the scheduler as required for the Plugins page and carries no copy of it, needing only its settings reader, pinned to the scheduler's", () => {
   expect(manifest()["comchatx"]["builds"]).toEqual([SCHEDULER]);
-  expect(manifest()["dependencies"]).toBeUndefined();
+  const scheduler = JSON.parse(readFileSync(join(ROOT, "node_modules", SCHEDULER, "package.json"), "utf8")) as { version: string; dependencies: Record<string, string> };
+  expect(manifest()["devDependencies"][SCHEDULER]).toBe(scheduler.version);
+  expect(manifest()["dependencies"]).toEqual({ "@amaster.ai/pi-shared": scheduler.dependencies["@amaster.ai/pi-shared"] });
   expect(manifest()["bundleDependencies"]).toBeUndefined();
-  expect(manifest()["pi"]).toEqual({ skills: ["./skills"] });
+  expect(manifest()["pi"]).toEqual({ extensions: ["./extensions/board-cards.ts"], skills: ["./skills"] });
   expect(JSON.stringify(manifest())).not.toContain("pi-cron");
   const out = scratch();
   const answer = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--pack-destination", out], { cwd: ROOT, encoding: "utf8" })) as { files: { path: string }[] }[] | Record<string, { files: { path: string }[] }>;
   const [packed] = Array.isArray(answer) ? answer : Object.values(answer);
-  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "package.json", "skills/cx-schedule/SKILL.md"]);
+  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "package.json", "page/tasks.html", "skills/cx-schedule/SKILL.md"]);
 }, 60_000);
+
+it("declares its page for the board's tab 后台任务, the tab the extension writes its cards in, and the commands its page calls", () => {
+  expect(manifest()["comchatx"]["board"]).toEqual({ tab: "后台任务", page: "page/tasks.html", name: { zh: "后台任务", en: "Background tasks" }, commands: ["cron", "bg", "cx-background"] });
+  expect(readFileSync(join(ROOT, "extensions", "board-cards.ts"), "utf8")).toContain('export const TAB = "后台任务";');
+});
 
 it("the comchatx field carries no description, which the Plugins page never draws: the card's Chinese line is about", () => {
   const field = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { comchatx: Record<string, unknown> }).comchatx;
