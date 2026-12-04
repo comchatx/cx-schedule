@@ -23,10 +23,12 @@ The tab 后台任务 is declared in `comchatx.board` and drawn by `page/tasks.ht
 **The cards**
 - **One truth: this conversation's file.** A card is a view of the one task file the scheduler of this pi's conversation holds: `tasks-<sha256 of the conversation's id>.json` in the directory its `pi-scheduler.dataDir` setting names. The extension finds it by the scheduler's own name for it and its own reader (`@amaster.ai/pi-shared/settings`). It lists no directory and reads no other task file. In an organisation the directory is the tree's, so a member's board shows only what that member's open conversation scheduled. The extension keeps no record of its own.
 - **What a card carries.** Only what the signed sheet draws: the name (else the prompt's first line), the type and the schedule as stored, whether it is on, the next run, and the last run's result. For a failure the time is that run's own start in `runHistory`, since the scheduler writes no `lastRunAt` for a failure.
-- **When it is written.**
-  - At each `session_start`, the tab's cards are replaced by this conversation's. A card whose task is not in the file is removed.
-  - Again whenever the scheduler's directory changes (`fs.watch`), and after each press.
-  - Each watcher is kept as it is made, closed at shutdown, and closed on an error. A lost file event is mended at the next session start or press; no timer rescans.
+- **One sync writes them.** One function, `sync`, is the only code that reads the tab or writes a card. It takes every press on the cards and dispatches each, and only then mirrors the task file onto the cards, leaving any card whose press it did not take.
+  - Each trigger only asks for a sync: `session_start`, a change in the scheduler's directory, a change in the tab (`fs.watch`). Syncs run one after another.
+  - A sync belongs to the session that started it. Once that session ends, it sends and writes nothing more.
+  - At each session start the tab's cards are replaced by this conversation's. A card whose task is not in the file is removed.
+  - Each watcher is kept as it is made, closed at shutdown, and closed on an error. A lost event is mended by the next event that is delivered, or by the next session start; no timer rescans. While the tab's watcher is lost, a new press waits for one of those.
+  - Two pis for one person would share one tab, and the last to sync draws it. Nothing is built for this: the platform opens one.
   - The tab's other files are not the package's and are left alone: a later package's rows may stand there.
 - **Other conversations.** A task of another conversation runs only while that conversation is open, and is listed only then.
 - **A large file.** The task file is read whole, as the scheduler itself reads it. A file of many megabytes slows each read; nothing bounds it.
@@ -46,7 +48,9 @@ The tab 后台任务 is declared in `comchatx.board` and drawn by `page/tasks.ht
   - A run ends when the scheduler records it in `runHistory`, which it writes after its command returns. It waits for that up to `RUN_WAIT_MS` (3 s), at each change of the directory.
   - Every press then has its card written again as the file stands, without the press. That includes a press the file did not acknowledge, one refused before it was sent, and one whose command threw (pi takes a command's throw and returns).
   - Where the task stands as it stood, the page says main's line 「没有成功，请重试。」 / "That did not go through. Try again."
-- **One press a row.** The page takes no second press on a row until the card has come back, written after the press, without it. So the last press is the last write. A read of the card before the press was written leaves the row as the press drew it.
+- **The card is the only record of a press.** A row waits exactly while its card carries the press. When the card comes back without it, the row is free, and the page reads the outcome from the card: the switch as pressed, or a run recorded since. Otherwise it says the failure line, as it does for a row whose card is gone under its press.
+  - The page compares no file times.
+  - The only state it keeps of its own is the moment its own write is under way.
 
 **The page**
 - The page leaves the place after its list free; the background-command group is not drawn.

@@ -224,3 +224,33 @@ it("speaks English where the board does", async () => {
   expect(p.row("weekday").querySelector('[data-act="run"]')?.getAttribute("aria-label")).toBe("Run now “Price check”");
   expect(p.document.title).toBe("Background tasks");
 });
+
+it("a row is free once its card comes back without the press, whatever time the board gives the card", async () => {
+  const p = page([card("one")]);
+  await settle();
+  (p.row("one").querySelector('[data-act="switch"]') as unknown as { click(): void }).click();
+  await settle();
+  expect(p.press("schedule-one.md")).toBe("off");
+  // The package writes the card again, clean, and the board reports the same time as for the page's own write.
+  const { next: _next, ...off } = card("one", { enabled: false });
+  const same = p.store.get("schedule-one.md")!.modified;
+  p.store.set("schedule-one.md", { text: cardText(off), modified: same });
+  await p.hear("files");
+  expect(p.row("one").querySelector('[data-act="switch"]')?.getAttribute("aria-checked")).toBe("false");
+  expect(await p.said()).toBe("");
+  (p.row("one").querySelector('[data-act="switch"]') as unknown as { click(): void }).click();
+  await settle();
+  expect(p.press("schedule-one.md")).toBe("on");
+});
+
+it("a row whose card is gone under its press says main's failure line and leaves", async () => {
+  const p = page([card("one"), card("two")]);
+  await settle();
+  (p.row("one").querySelector('[data-act="run"]') as unknown as { click(): void }).click();
+  await settle();
+  expect(p.press("schedule-one.md")).toBe("run");
+  p.store.delete("schedule-one.md");
+  await p.hear("files");
+  expect(p.document.getElementById("schedule-one.md")).toBeNull();
+  expect(await p.said()).toBe("没有成功，请重试。");
+});

@@ -133,21 +133,25 @@ const write = (dir: string, file: string, body: string): void => {
   renameSync(part, join(dir, file));
 };
 
+const readOr = (file: string): string | undefined => { try { return readFileSync(file, "utf8"); } catch { return undefined; } };
+
 /**
  * Writes the tab's cards as this conversation's task file stands: a card whose words changed is written whole, one whose task is not
- * in the file is removed. No other task file is read; the tab's files that are not the package's cards are left alone.
+ * in the file is removed. A card that holds a press not in `taken` is left as it is, for the next sync to take. No other task file is
+ * read; the tab's files that are not the package's cards are left alone.
  */
-export function mirror(tasks: string, person: string): void {
+export function mirror(tasks: string, person: string, taken: ReadonlyMap<string, string> = new Map()): void {
   const dir = join(person, TAB);
   mkdirSync(dir, { recursive: true });
   const wanted = new Map(readTasks(tasks).flatMap((task) => cardOf(task) ?? []).map((card) => [card.file, cardText(card)]));
+  const untaken = (file: string, now: string | undefined): boolean => now !== undefined && readPress(now) !== undefined && taken.get(file) !== now;
   for (const file of readdirSync(dir)) {
-    if (file.startsWith(PREFIX) && file.endsWith(".md") && !wanted.has(file)) rmSync(join(dir, file), { force: true });
+    if (!file.startsWith(PREFIX) || !file.endsWith(".md") || wanted.has(file)) continue;
+    if (!untaken(file, readOr(join(dir, file)))) rmSync(join(dir, file), { force: true });
   }
   for (const [file, body] of wanted) {
-    let now: string | undefined;
-    try { now = readFileSync(join(dir, file), "utf8"); } catch { now = undefined; }
-    if (now !== body) write(dir, file, body);
+    const now = readOr(join(dir, file));
+    if (now !== body && !untaken(file, now)) write(dir, file, body);
   }
 }
 
@@ -155,49 +159,69 @@ export function mirror(tasks: string, person: string): void {
 const acknowledged = (pressed: Press, before: Stored, after: Stored | undefined): boolean =>
   after !== undefined && (pressed === "run" ? JSON.stringify(history(after)) !== JSON.stringify(history(before)) : (after.enabled !== false) === (pressed === "on"));
 
-/** What a press needs of pi and of the task file's changes. */
-export type Presser = {
+/** One session's board: its conversation's task file, the person's board, and whether the session still holds it. */
+export type Board = {
   readonly pi: Pick<ExtensionAPI, "sendUserMessage" | "getCommands">;
   readonly tasks: string;
   readonly person: string;
+  /** False once the session that made it has ended: nothing more is sent or written for it. */
+  readonly live: () => boolean;
   /** Resolves at the task file's next change, or after `ms`, whichever comes first. */
   readonly changed: (ms: number) => Promise<void>;
 };
 
 /**
- * A press on a card, done once by the scheduler this pi runs, through its own `/cron` command, which pi runs as a command and records
- * no message for. The press is sent only where the card's file is the one its id names, the id is a task of this conversation's file,
- * and `/cron` is the scheduler's registered command. It is acknowledged by the task file alone: a switch at once, since the command
- * writes before it returns; a run once the scheduler records it, which it does after its command returns. A press the file does not
- * acknowledge, one refused before it is sent and one whose command throws all end alike: the card is written again as the file stands,
- * without the press, and the page says it did not go through.
+ * A press, done once by the scheduler this pi runs, through its own `/cron` command, which pi runs as a command and records no message
+ * for. It is sent only where the card's file is the one its id names, the id is a task of this conversation's file, and `/cron` is the
+ * scheduler's registered command. Only the task file acknowledges it: a switch at once, since the command writes before it returns; a
+ * run once the scheduler records it, which it does after its command returns, waited for up to `RUN_WAIT_MS`. Whatever the outcome,
+ * the sync's mirror then writes the card as the file stands, without the press.
  */
-export async function press({ pi, tasks, person, changed }: Presser, file: string, raw: string): Promise<void> {
+async function dispatch(board: Board, file: string, raw: string): Promise<void> {
   const asked = readPress(raw);
   if (asked === undefined) return;
+  const before = file === `${PREFIX}${asked.id}.md` ? taskIn(board.tasks, asked.id) : undefined;
+  const known = board.pi.getCommands().some((one) => one.source === "extension" && one.name === COMMAND);
+  if (before === undefined || !known || !board.live()) return;
   try {
-    const before = file === `${PREFIX}${asked.id}.md` ? taskIn(tasks, asked.id) : undefined;
-    const known = pi.getCommands().some((one) => one.source === "extension" && one.name === COMMAND);
-    if (before === undefined || !known) return;
-    await pi.sendUserMessage(`/${COMMAND} ${PRESSES[asked.press]} ${asked.id}`, { expandPromptTemplates: true });
-    if (asked.press === "run" && !acknowledged("run", before, taskIn(tasks, asked.id))) {
-      const until = Date.now() + RUN_WAIT_MS;
-      while (Date.now() < until && !acknowledged("run", before, taskIn(tasks, asked.id))) await changed(until - Date.now());
-    }
+    await board.pi.sendUserMessage(`/${COMMAND} ${PRESSES[asked.press]} ${asked.id}`, { expandPromptTemplates: true });
   } catch {
-    /* ends as a press the file did not acknowledge */
-  } finally {
-    mirror(tasks, person);
+    return;
   }
+  if (asked.press !== "run") return;
+  const until = Date.now() + RUN_WAIT_MS;
+  while (board.live() && Date.now() < until && !acknowledged("run", before, taskIn(board.tasks, asked.id))) await board.changed(until - Date.now());
 }
 
-/** The board's 后台任务 tab, kept as this conversation's task file stands, and its presses done. */
+/**
+ * The one reader of the tab and the one writer of its cards. It takes every press found on the cards and dispatches each in turn, and
+ * only then mirrors the task file onto the cards, so a mirror never runs over a press it has not taken. Once its session has ended it
+ * sends and writes nothing more.
+ */
+export async function sync(board: Board): Promise<void> {
+  const dir = join(board.person, TAB);
+  let files: string[];
+  try { files = readdirSync(dir); } catch { files = []; }
+  const taken = new Map<string, string>();
+  for (const file of files) {
+    if (!file.startsWith(PREFIX) || !file.endsWith(".md")) continue;
+    const raw = readOr(join(dir, file));
+    if (raw !== undefined && readPress(raw) !== undefined) taken.set(file, raw);
+  }
+  for (const [file, raw] of taken) await dispatch(board, file, raw);
+  if (board.live()) mirror(board.tasks, board.person, taken);
+}
+
+/**
+ * The board's 后台任务 tab, kept as this conversation's task file stands, and its presses done. Each trigger (either watcher, the
+ * session's start) only asks for a sync; syncs run one after another, one more at most waiting; a session's syncs end with it.
+ */
 export function boardCards(pi: ExtensionAPI): void {
   if (process.env[CHILD] === "1") return;
-  const watchers: FSWatcher[] = [];
-  const stop = (): void => { for (const one of watchers.splice(0)) one.close(); };
+  let end: (() => void) | undefined;
   pi.on("session_start", (_event, ctx) => {
-    stop();
+    end?.();
+    end = undefined;
     const person = personDir(ctx.cwd);
     if (person === undefined) return;
     const dataDir = dataDirOf(ctx.cwd, isProjectTrusted(ctx));
@@ -205,44 +229,35 @@ export function boardCards(pi: ExtensionAPI): void {
     const tab = join(person, TAB);
     mkdirSync(dataDir, { recursive: true });
     mkdirSync(tab, { recursive: true });
+    let live = true;
+    const watchers: FSWatcher[] = [];
     const waiting = new Set<() => void>();
     const changed = (ms: number): Promise<void> => new Promise((done) => {
-      const end = (): void => { clearTimeout(timer); waiting.delete(end); done(); };
-      const timer = setTimeout(end, ms);
-      waiting.add(end);
+      const over = (): void => { clearTimeout(timer); waiting.delete(over); done(); };
+      const timer = setTimeout(over, ms);
+      waiting.add(over);
     });
-    const kept = (): void => {
-      try { mirror(tasks, person); } catch { /* mended at the next session start or press */ }
-      for (const end of [...waiting]) end();
-    };
-    /** Each card's press as it was taken, so a second look at the tab before the card is written again does not do it twice. */
-    const taken = new Map<string, string>();
-    const pressed = (): void => {
-      let files: string[];
-      try { files = readdirSync(tab); } catch { return; }
-      for (const file of files) {
-        if (!file.startsWith(PREFIX) || !file.endsWith(".md")) continue;
-        let raw: string;
-        try { raw = readFileSync(join(tab, file), "utf8"); } catch { continue; }
-        if (readPress(raw) === undefined) { taken.delete(file); continue; }
-        if (taken.get(file) === raw) continue;
-        taken.set(file, raw);
-        void press({ pi, tasks, person, changed }, file, raw).catch(() => {});
-      }
+    const board: Board = { pi, tasks, person, live: () => live, changed };
+    let chain = Promise.resolve();
+    let asked = false;
+    const ask = (): void => {
+      if (asked || !live) return;
+      asked = true;
+      chain = chain.then(async () => { asked = false; if (live) await sync(board); }).catch(() => { /* mended at the next sync */ });
     };
     const own = (dir: string, listener: () => void): void => {
       try {
         const watcher = watch(dir, listener);
         watcher.on("error", () => { watcher.close(); });
         watchers.push(watcher);
-      } catch { /* mended at the next session start or press */ }
+      } catch { /* mended at the next session start */ }
     };
-    own(dataDir, kept);
-    own(tab, pressed);
-    kept();
-    pressed();
+    own(dataDir, () => { for (const over of [...waiting]) over(); ask(); });
+    own(tab, ask);
+    end = () => { live = false; for (const one of watchers.splice(0)) one.close(); for (const over of [...waiting]) over(); };
+    ask();
   });
-  pi.on("session_shutdown", stop);
+  pi.on("session_shutdown", () => { end?.(); end = undefined; });
 }
 
 export default function (pi: ExtensionAPI): void {

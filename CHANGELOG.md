@@ -12,7 +12,8 @@
 - The page's run-now key and switch go through the scheduler's own `/cron run`, `/cron enable` and `/cron disable`, which pi runs as commands, recording no message.
   - A press is sent only for the task its card names, and only where `/cron` is registered.
   - The task file alone acknowledges a press. A press the file does not acknowledge ends with main's line 「没有成功，请重试。」.
-  - A row takes one press at a time.
+  - A row takes one press at a time: it waits while its card carries the press.
+- One sync, owned by its session, is the only reader of the tab and writer of its cards. It takes the presses before it mirrors the file.
 - `@amaster.ai/pi-shared` is a dependency, pinned to the scheduler's, so the scheduler's directory is read from its own setting.
 - The skill says a once-task whose time passed while the box slept loses its next time, and is not marked `error` for the miss.
 
