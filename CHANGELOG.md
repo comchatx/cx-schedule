@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3
+
+- The skill says what pi-task-scheduler 0.1.45 does with a once-task whose time passed while the box slept: it turns the task off and marks it `error`, its `lastError` ending "is in the past". It said the task was not marked `error`.
+
 ## 0.5.2
 
 - Templates the Plugins page draws under Try it: `weekly-review`, `stock-watch` in `prompts/`, each one task in the seller's words, its Chinese in `comchatx.prompts`.
