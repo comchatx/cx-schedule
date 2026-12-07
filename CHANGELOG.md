@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- The README says where the setting is that keeps cx's computer on: Switch off when idle set to Never, in Settings › cx's computer.
+
 ## 0.5.0
 
 - A scheduled run reaches cx as the package's notice, headed 定时任务 (Scheduled tasks) by `comchatx.notices`, in place of a message in the seller's name.
