@@ -1,0 +1,264 @@
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Window } from "happy-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { cardText, type Card } from "../extensions/board-cards.js";
+
+const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const windows: Window[] = [];
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 3, 10, 0)); });
+afterEach(async () => { vi.useRealTimers(); for (const window of windows.splice(0)) await window.happyDOM.close(); });
+
+const settle = async (): Promise<void> => { for (let n = 0; n < 20; n++) await new Promise((done) => setTimeout(done, 0)); };
+const at = (day: number, hour: number, minute = 0): string => new Date(2026, 11, day, hour, minute).toISOString();
+const card = (id: string, more: Partial<Card> = {}): Card => ({
+  file: `schedule-${id}.md`, id, name: id, schedule: { type: "cron", expr: "30 8 * * 1-5" }, enabled: true, next: at(4, 8, 30), ...more,
+});
+
+/** The page as the board loads it, the board's bridge stood in for: the tab's files, listed and read, the commands it calls, and what it hears. */
+function page(files: Card[], locale: "zh" | "en" = "zh", extra: Record<string, string> = {}, commands = true) {
+  const window = new Window({ url: "https://pages.invalid/", settings: { disableJavaScriptEvaluation: true } });
+  windows.push(window);
+  const html = readFileSync(join(ROOT, "page", "tasks.html"), "utf8");
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]!);
+  expect(scripts).toHaveLength(1);
+  window.document.write(html.replace(/<script>[\s\S]*?<\/script>/g, ""));
+  window.document.documentElement.dataset["locale"] = locale;
+  const store = new Map<string, { text: string; modified: number }>([
+    ...files.map((one, n): [string, { text: string; modified: number }] => [one.file, { text: cardText(one), modified: 1000 + n }]),
+    ...Object.entries(extra).map(([file, text]): [string, { text: string; modified: number }] => [file, { text, modified: 1 }]),
+  ]);
+  const heard = new Map<string, (() => void)[]>();
+  const called: string[] = [];
+  const written: string[] = [];
+  /** How pi answers the next call; "handled" unless a test says otherwise. */
+  const answer = { next: (): Promise<string> => Promise.resolve("handled") };
+  const cxBoard: Record<string, unknown> = {
+    context: { locale },
+    on: (name: string, listener: () => void) => { heard.set(name, [...(heard.get(name) ?? []), listener]); },
+    list: async () => [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })),
+    read: async (file: string) => { const one = store.get(file); if (one === undefined) throw new Error("missing"); return one.text; },
+    write: async (file: string) => { written.push(file); throw new Error("not this page's"); },
+  };
+  if (commands) cxBoard["command"] = (name: string, text: string) => { called.push(`${name} ${text}`); return answer.next(); };
+  Object.assign(window, { cxBoard });
+  new Function("window", "document", "setInterval", scripts[0]!)(window, window.document, () => 0);
+  const hear = async (name: string) => { for (const one of heard.get(name) ?? []) one(); await settle(); };
+  /** The package writes the card again: as the file now stands. */
+  const change = async (one: Card) => { store.set(one.file, { text: cardText(one), modified: (store.get(one.file)?.modified ?? 0) + 1 }); await hear("files"); };
+  const row = (id: string) => window.document.getElementById(`schedule-${id}.md`)!;
+  const said = async () => { await new Promise((done) => setTimeout(done, 60)); return window.document.getElementById("said")!.textContent; };
+  const key = (id: string, act: "run" | "switch") => p().row(id).querySelector(`[data-act="${act}"]`) as unknown as { click(): void; dispatchEvent(event: unknown): boolean; getAttribute(name: string): string | null } | null;
+  const result = { window, document: window.document, store, hear, change, row, said, called, written, answer, key, cxBoard };
+  const p = () => result;
+  return result;
+}
+
+const rows = (document: Window["document"]) => [...document.querySelectorAll(".tk-row")].map((one) => [
+  one.querySelector(".tk-name")?.textContent, one.getAttribute("data-state"),
+  [...one.querySelectorAll(".tk-every, .tk-fact > span[dir]")].map((part) => part.textContent),
+  [...one.querySelectorAll(".tk-mark")].map((mark) => mark.getAttribute("data-step")),
+  one.querySelector('[data-act="run"]') !== null, one.querySelector('[data-act="switch"]')?.getAttribute("aria-checked"), one.querySelector('[data-act="switch"]')?.hasAttribute("disabled"),
+]);
+
+it("draws each row of the sheet's table: the name, how often in the short forms, the last run and its mark, the next run, ▶ and the switch", async () => {
+  const p = page([
+    card("weekday", { name: "价格检查", last: { status: "success", at: at(3, 8, 30) } }),
+    card("every2h", { name: "库存", schedule: { type: "interval", expr: "2h" }, next: at(3, 12), last: { status: "error", at: at(2, 22) } }),
+    card("once", { name: "周报", schedule: { type: "once", expr: at(5, 9) }, next: at(5, 9) }),
+    card("hourly", { name: "评论", schedule: { type: "cron", expr: "15 * * * *" }, next: at(3, 10, 15) }),
+    card("daily", { name: "广告", schedule: { type: "cron", expr: "0 9 * * *" }, next: at(4, 9) }),
+    card("monday", { name: "对账", schedule: { type: "cron", expr: "0 9 * * 1" }, next: at(7, 9) }),
+    card("monthly", { name: "月报", schedule: { type: "cron", expr: "0 8 1 * *" }, next: at(31, 8), enabled: false }),
+  ]);
+  await settle();
+  expect(p.document.querySelector(".tk-head")?.textContent).toBe("定时任务7");
+  expect(p.document.querySelector(".tk-head > svg")).not.toBeNull();
+  expect(rows(p.document)).toEqual([
+    ["评论", "waiting", ["每小时", "10:15"], ["todo"], true, "true", false],
+    ["库存", "failed", ["每 2 小时", "昨天 22:00", "12:00"], ["failed", "todo"], true, "true", false],
+    ["价格检查", "waiting", ["工作日 08:30", "08:30", "明天 08:30"], ["done", "todo"], true, "true", false],
+    ["广告", "waiting", ["每天 09:00", "明天 09:00"], ["todo"], true, "true", false],
+    ["周报", "waiting", ["不重复", "12月5日 周六 09:00"], ["todo"], true, "true", false],
+    ["对账", "waiting", ["每周一 09:00", "12月7日 周一 09:00"], ["todo"], true, "true", false],
+    // Off: no next run, no ▶; the switch says it. Any other schedule as it is stored, in the face for code.
+    ["月报", "off", ["0 8 1 * *"], [], false, "false", false],
+  ]);
+  expect(p.row("monthly").querySelector(".tk-every > code")?.textContent).toBe("0 8 1 * *");
+});
+
+it("draws the signed empty line where the tab holds no card of the package's, a malformed one or another package's file alone", async () => {
+  const p = page([], "zh", { "schedule-x.md": "not a card\n", "command-1.md": "---\nkind: \"task\"\ntype: \"command\"\n---\n" });
+  await settle();
+  expect(p.document.querySelector(".board-empty")?.textContent).toBe("后台任务会显示在这里。");
+  expect(p.document.querySelector(".tk-list")).toBeNull();
+});
+
+it("draws a row again when its card changes", async () => {
+  const p = page([card("weekday", { name: "价格检查" })]);
+  await settle();
+  await p.change(card("weekday", { name: "价格检查", last: { status: "success", at: at(3, 9, 59) } }));
+  expect(rows(p.document)[0]![2]).toEqual(["工作日 08:30", "09:59", "明天 08:30"]);
+});
+
+/** A call held until the test answers it, as pi answers a command a while after the press. */
+function held(p: ReturnType<typeof page>) {
+  const out: { resolve: (value: string) => void; reject: (error: Error) => void }[] = [];
+  p.answer.next = () => new Promise((resolve, reject) => { out.push({ resolve, reject }); });
+  return out;
+}
+
+it("▶ calls the scheduler's own /cron run with the task's id and turns while pi has it; handled, nothing more is said and the card says the rest", async () => {
+  const p = page([card("weekday", { name: "价格检查" })]);
+  await settle();
+  const out = held(p);
+  p.key("weekday", "run")!.click();
+  await settle();
+  expect(p.called).toEqual(["cron run weekday"]);
+  expect(p.row("weekday").getAttribute("data-state")).toBe("running");
+  expect(p.row("weekday").querySelector(".hc-spin")).not.toBeNull();
+  expect(p.key("weekday", "run")).toBeNull();
+  expect(await p.said()).toBe("正在运行");
+  out[0]!.resolve("handled");
+  await settle();
+  expect(p.row("weekday").getAttribute("data-state")).toBe("waiting");
+  await p.change(card("weekday", { name: "价格检查", last: { status: "running", at: at(3, 10) } }));
+  expect(p.row("weekday").querySelector(".hc-spin")).not.toBeNull();
+  await p.change(card("weekday", { name: "价格检查", last: { status: "success", at: at(3, 10) } }));
+  expect(p.row("weekday").querySelector(".hc-spin")).toBeNull();
+  expect(p.written).toEqual([]);
+});
+
+it("the switch calls /cron disable and enable, by a press and by Space, the keyboard left on it, and a held Space calls nothing", async () => {
+  const p = page([card("weekday", { name: "价格检查" })]);
+  await settle();
+  p.key("weekday", "switch")!.click();
+  await settle();
+  expect(p.called).toEqual(["cron disable weekday"]);
+  expect(p.document.activeElement).toBe(p.key("weekday", "switch"));
+  const { next: _next, ...off } = card("weekday", { name: "价格检查", enabled: false });
+  await p.change(off);
+  expect(p.key("weekday", "switch")!.getAttribute("aria-checked")).toBe("false");
+  const space = (type: "keydown" | "keyup", repeat = false) => p.key("weekday", "switch")!.dispatchEvent(new p.window.KeyboardEvent(type, { key: " ", repeat, bubbles: true, cancelable: true }));
+  space("keydown"); space("keyup");
+  await settle();
+  expect(p.called).toEqual(["cron disable weekday", "cron enable weekday"]);
+  expect(p.document.activeElement).toBe(p.key("weekday", "switch"));
+  space("keydown", true);
+  await settle();
+  expect(p.called).toHaveLength(2);
+  expect(p.written).toEqual([]);
+});
+
+it("a row drawn pressed takes no second press until pi answers its call; another row's keys stay free", async () => {
+  const p = page([card("one"), card("two")]);
+  await settle();
+  const out = held(p);
+  p.key("one", "switch")!.click();
+  await settle();
+  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
+  p.key("one", "switch")!.click();
+  await settle();
+  expect(p.called).toEqual(["cron disable one"]);
+  p.key("two", "run")!.click();
+  await settle();
+  expect(p.called).toEqual(["cron disable one", "cron run two"]);
+  out[0]!.resolve("handled");
+  await settle();
+  p.key("one", "switch")!.click();
+  await settle();
+  expect(p.called).toEqual(["cron disable one", "cron run two", "cron disable one"]);
+});
+
+it("says main's own line only where the call is refused, the row back as its card stands; a handled call says nothing", async () => {
+  const p = page([card("weekday", { name: "价格检查" })]);
+  await settle();
+  p.answer.next = () => Promise.reject(new Error("command_error: Task not found: weekday"));
+  p.key("weekday", "switch")!.click();
+  await settle();
+  expect(await p.said()).toBe("没有成功，请重试。");
+  expect(p.key("weekday", "switch")!.getAttribute("aria-checked")).toBe("true");
+  p.answer.next = () => Promise.reject(new Error("box_not_running"));
+  p.key("weekday", "run")!.click();
+  await settle();
+  expect(await p.said()).toBe("没有成功，请重试。");
+  expect(p.row("weekday").querySelector(".hc-spin")).toBeNull();
+  p.document.getElementById("said")!.textContent = "";
+  p.answer.next = () => Promise.resolve("handled");
+  p.key("weekday", "switch")!.click();
+  await settle();
+  expect(await p.said()).toBe("");
+});
+
+it("on a board that cannot call a command the cards are drawn without keys, and a call answered unavailable takes the keys away, saying nothing", async () => {
+  const bare = page([card("one", { name: "价格检查" })], "zh", {}, false);
+  await settle();
+  expect(rows(bare.document)).toEqual([["价格检查", "waiting", ["工作日 08:30", "明天 08:30"], ["todo"], false, undefined, undefined]]);
+  for (const act of ["switch", "run"] as const) {
+    const old = page([card("one", { name: "价格检查" })]);
+    await settle();
+    old.answer.next = () => Promise.reject(new Error("unavailable"));
+    old.key("one", act)!.click();
+    await settle();
+    expect(old.document.querySelector('[data-act]')).toBeNull();
+    expect(old.row("one").querySelector(".hc-spin")).toBeNull();
+    expect(await old.said()).toBe("");
+  }
+});
+
+it("a key acts on the task its card's file names: a card whose own id does not agree with its file name is drawn without keys", async () => {
+  const p = page([card("one")], "zh", {
+    "schedule-two.md": cardText(card("other", { name: "copied" })),
+    "schedule-bad name.md": cardText(card("bad name", { name: "odd" })),
+  });
+  await settle();
+  expect(p.key("one", "run")).not.toBeNull();
+  expect(p.row("two").querySelector("[data-act]")).toBeNull();
+  expect(p.row("two").querySelector(".tk-name")?.textContent).toBe("copied");
+  expect(p.document.getElementById("schedule-bad name.md")?.querySelector("[data-act]")).toBeNull();
+  p.key("one", "switch")!.click();
+  await settle();
+  expect(p.called).toEqual(["cron disable one"]);
+});
+
+it("an older read answered after a newer one is not drawn: the row stays as the newest card stands", async () => {
+  const p = page([card("one")]);
+  await settle();
+  const board = p.cxBoard as { read: (file: string) => Promise<string> };
+  const normal = board.read;
+  let late: ((raw: string) => void) | undefined;
+  board.read = (file) => (late === undefined ? new Promise((done) => { late = done; }) : normal(file));
+  void p.hear("files");
+  const { next: _next, ...off } = card("one", { enabled: false });
+  await p.change(off);
+  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
+  late!(cardText(card("one")));
+  await settle();
+  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
+});
+
+it("the name's whole text is a tip over its words alone, never over the row's blank space", async () => {
+  const p = page([card("weekday", { name: "检查我店铺里所有在售商品的价格并与竞品逐一比较" })]);
+  await settle();
+  const name = p.row("weekday").querySelector(".tk-name")!;
+  expect(name.hasAttribute("title")).toBe(false);
+  expect(p.row("weekday").hasAttribute("title")).toBe(false);
+  expect(name.querySelector(":scope > span")?.getAttribute("title")).toBe("检查我店铺里所有在售商品的价格并与竞品逐一比较");
+});
+
+it("twenty tasks make twenty rows, counted in the head", async () => {
+  const p = page(Array.from({ length: 20 }, (_, n) => card(`t${n}`, { name: `任务 ${n}`, next: at(4, n % 24) })));
+  await settle();
+  expect(p.document.querySelectorAll(".tk-row")).toHaveLength(20);
+  expect(p.document.querySelector(".tk-count")?.textContent).toBe("20");
+});
+
+it("speaks English where the board does", async () => {
+  const p = page([card("weekday", { name: "Price check", last: { status: "success", at: at(3, 8, 30) } }), card("once", { name: "Report", schedule: { type: "once", expr: at(4, 9) }, next: at(4, 9) })], "en");
+  await settle();
+  expect(p.document.querySelector(".tk-head")?.textContent).toBe("Scheduled tasks2");
+  expect(rows(p.document).map((one) => one[2])).toEqual([["Weekdays at 08:30", "08:30", "Tomorrow, 08:30"], ["Once", "Tomorrow, 09:00"]]);
+  expect(p.row("weekday").querySelector('[data-act="run"]')?.getAttribute("aria-label")).toBe("Run now “Price check”");
+  expect(p.document.title).toBe("Background tasks");
+});
