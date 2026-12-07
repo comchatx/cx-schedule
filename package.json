@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-schedule",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Lets cx do things for you at the times you set.",
   "license": "MIT",
   "author": "ComChatX",
@@ -12,6 +12,14 @@
       "cx-schedule": {
         "en": "Tells cx when a scheduled task runs and in which conversation.",
         "zh": "告诉 cx 定时任务何时运行、在哪个对话里做。"
+      }
+    },
+    "prompts": {
+      "weekly-review": {
+        "zh": "每周一早上 8 点，对比每个 ASIN 上周和前一周的销售额和访问量，指出变化最大的几个。"
+      },
+      "stock-watch": {
+        "zh": "每天上午 10 点，列出按现在的销量 FBA 库存撑不过 14 天的 SKU，以及该补多少。"
       }
     },
     "mark": {
@@ -69,12 +77,16 @@
     ],
     "skills": [
       "./skills"
+    ],
+    "prompts": [
+      "./prompts"
     ]
   },
   "files": [
     "extensions",
     "page",
     "skills",
+    "prompts",
     "README.zh-CN.md"
   ],
   "scripts": {

@@ -75,9 +75,9 @@ npm test
 ```
 
 - `test/package.test.ts` loads the package on the pinned pi. It checks:
-  - one skill and two extensions;
+  - one skill, two extensions and the templates `comchatx.prompts` names, each in Chinese there and sending its own description;
   - the manifest naming the scheduler as required, the board's page declared, and `@amaster.ai/pi-shared` pinned to the scheduler's;
-  - a tarball holding the skill, the extensions and the page.
+  - a tarball holding the skill, the extensions, the page and the templates.
 - `test/board-cards.test.ts` covers the extension on fixture task files.
 - `test/board.pi.test.ts` runs pi 1.7.0 in-process on pi-ai's faux provider, with no vendor called. It loads the scheduler the box installs (a development dependency) and this extension, and checks each key's `/cron` words, as the board's `command` hands them to pi, against the scheduler's own file.
 - `test/page.dom.test.ts` loads the page in happy-dom, with the board's bridge stood in for.

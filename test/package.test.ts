@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
@@ -9,13 +9,21 @@ const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SCHEDULER = "@amaster.ai/pi-task-scheduler";
 const manifest = (): Record<string, any> => JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 
-it("the pinned pi loads the one skill named for the package, and its two extensions: the board's cards and the scheduled run's notice", async () => {
+it("the pinned pi loads the one skill named for the package, its two extensions, the board's cards and the scheduled run's notice, and its templates", async () => {
   const { loader, extensions, errors } = await loadPackage(ROOT);
   expect(errors).toEqual([]);
   expect(extensions.map((one) => one.path)).toEqual([join(ROOT, "extensions", "board-cards.ts"), join(ROOT, "extensions", "run-notice.ts")]);
   const skills = loader.getSkills();
   expect(skills.diagnostics).toEqual([]);
   expect(skills.skills.map((skill) => [skill.name, skill.filePath])).toEqual([["cx-schedule", join(ROOT, "skills", "cx-schedule", "SKILL.md")]]);
+  // Try it puts a template's description in the box, in Chinese from the `comchatx` field: it is the template's own sentence, which `/<name>` sends.
+  const { prompts, diagnostics: unread } = loader.getPrompts();
+  expect(unread).toEqual([]);
+  expect(prompts.map((prompt) => prompt.name).sort()).toEqual(Object.keys(manifest().comchatx.prompts).sort());
+  for (const prompt of prompts) {
+    expect(prompt.content.trim(), prompt.name).toBe(`${prompt.description} $@`);
+    expect(manifest().comchatx.prompts[prompt.name]?.zh, prompt.name).toMatch(/[一-鿿]/);
+  }
 });
 
 it("is @comchatx/cx-schedule, and its skill says how it installs, that it needs the scheduler, and how cx tells the scheduler is not installed", async () => {
@@ -38,12 +46,12 @@ it("names the scheduler as required for the Plugins page and carries no copy of 
   expect(manifest()["devDependencies"][SCHEDULER]).toBe(scheduler.version);
   expect(manifest()["dependencies"]).toEqual({ "@amaster.ai/pi-shared": scheduler.dependencies["@amaster.ai/pi-shared"] });
   expect(manifest()["bundleDependencies"]).toBeUndefined();
-  expect(manifest()["pi"]).toEqual({ extensions: ["./extensions/board-cards.ts", "./extensions/run-notice.ts"], skills: ["./skills"] });
+  expect(manifest()["pi"]).toEqual({ extensions: ["./extensions/board-cards.ts", "./extensions/run-notice.ts"], skills: ["./skills"], prompts: ["./prompts"] });
   expect(JSON.stringify(manifest())).not.toContain("pi-cron");
   const out = scratch();
   const answer = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--pack-destination", out], { cwd: ROOT, encoding: "utf8" })) as { files: { path: string }[] }[] | Record<string, { files: { path: string }[] }>;
   const [packed] = Array.isArray(answer) ? answer : Object.values(answer);
-  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/run-notice.ts", "package.json", "page/tasks.html", "skills/cx-schedule/SKILL.md"]);
+  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/run-notice.ts", "package.json", "page/tasks.html", ...readdirSync(join(ROOT, "prompts")).map((file) => `prompts/${file}`), "skills/cx-schedule/SKILL.md"].sort());
 }, 60_000);
 
 it("declares its page for the board's tab 后台任务, the tab the extension writes its cards in, and the commands its page calls", () => {

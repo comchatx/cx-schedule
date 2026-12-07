@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- Templates the Plugins page draws under Try it: `weekly-review`, `stock-watch` in `prompts/`, each one task in the seller's words, its Chinese in `comchatx.prompts`.
+
 ## 0.5.1
 
 - The README says where the setting is that keeps cx's computer on: Switch off when idle set to Never, in Settings › cx's computer.
