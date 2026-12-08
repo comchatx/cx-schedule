@@ -625,3 +625,15 @@ it("a refused sync is said with main's line, and the row is drawn as the read fi
   await settle();
   expect(p.called).toEqual(["cron disable one", "cron disable one"]);
 });
+
+it("a maker with no display name is named by the mark's letter, in both languages: never undefined, never empty", async () => {
+  for (const [locale, said] of [["zh", "由 S 创建"], ["en", "Created by S"]] as const) {
+    const p = page([card("s", { name: "价格检查", owner: "acct-s" }), card("blank", { name: "评论", owner: "acct-blank" })], locale, {}, true,
+      { ...ORG, people: [...PEOPLE, { person: "acct-s", letter: "S" }, { person: "acct-blank", name: " ", letter: "B" }], board: "organization" });
+    await settle();
+    const mark = p.row("s").querySelector(".tk-person")!;
+    expect([mark.textContent, mark.getAttribute("title"), mark.getAttribute("aria-label")]).toEqual(["S", said, said]);
+    const blank = p.row("blank").querySelector(".tk-person")!;
+    expect(blank.getAttribute("aria-label")).toBe(locale === "zh" ? "由 B 创建" : "Created by B");
+  }
+});

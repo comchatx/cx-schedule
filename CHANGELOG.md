@@ -4,6 +4,7 @@
 
 - `/cx-background move <id>` gives a task to the organisation's board: its card is written there with `owner` first, and only then does the person's own card go and `Moved:` get said; a board that does not take the card refuses the move. The mirror removes there only its own person's cards.
 - A card with `owner` is drawn only on the organisation's board.
+- A maker the board names with no display name is named on the mark by its letter.
 - On one's own 后台任务, in an organisation, the move key 「移到组织看板」 before ▶. On the organisation's, each row has its maker's letter 「由{name}创建」, and ▶, the switch and × send `{ person: owner }`.
 
 ## 0.6.1

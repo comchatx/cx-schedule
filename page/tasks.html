@@ -354,7 +354,9 @@
     const runs = one.enabled && state !== "running";
     // On the organisation's board a task carries its maker's mark: whose conversation runs it, whose use it counts as.
     const maker = !onOrg() || one.owner === undefined ? undefined : board?.context?.people?.find?.((each) => each.person === one.owner);
-    const made = maker !== undefined && h("span", { class: "tk-person", role: "img", "aria-label": w().madeBy(maker.name), title: w().madeBy(maker.name) }, maker.letter);
+    // A maker with no display name is named by the letter the mark shows.
+    const named = typeof maker?.name === "string" && maker.name.trim() !== "" ? maker.name : maker?.letter;
+    const made = maker !== undefined && h("span", { class: "tk-person", role: "img", "aria-label": w().madeBy(named), title: w().madeBy(named) }, maker.letter);
     // On one's own board, where the board says the person is a member of an organisation, the move key: the organisation's mark.
     const org = board?.context?.board === "own" ? board?.context?.organization : undefined;
     const move = typeof org?.letter === "string" && org.letter !== "" && h("button", { type: "button", class: "hc-mark", "data-act": "move", "aria-label": w().named(w().move, one.name), title: w().move,
