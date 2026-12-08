@@ -13,7 +13,7 @@ afterEach(async () => { vi.useRealTimers(); for (const window of windows.splice(
 const settle = async (): Promise<void> => { for (let n = 0; n < 20; n++) await new Promise((done) => setTimeout(done, 0)); };
 const at = (day: number, hour: number, minute = 0): string => new Date(2026, 11, day, hour, minute).toISOString();
 const card = (id: string, more: Partial<Card> = {}): Card => ({
-  file: `schedule-${id}.md`, id, name: id, schedule: { type: "cron", expr: "30 8 * * 1-5" }, enabled: true, next: at(4, 8, 30), ...more,
+  file: `schedule-${id}.md`, id, name: id, schedule: { type: "cron", expr: "30 8 * * 1-5" }, enabled: true, next: at(4, 8, 30), runs: [], ...more,
 });
 
 /** The page as the board loads it, the board's bridge stood in for: the tab's files, listed and read, the commands it calls, and what it hears. */
@@ -201,7 +201,7 @@ it("on a board that cannot call a command the cards are drawn without keys, and 
     old.answer.next = () => Promise.reject(new Error("unavailable"));
     old.key("one", act)!.click();
     await settle();
-    expect(old.document.querySelector('[data-act]')).toBeNull();
+    expect(old.document.querySelector('.tk-keys [data-act]')).toBeNull();
     expect(old.row("one").querySelector(".hc-spin")).toBeNull();
     expect(await old.said()).toBe("");
   }
@@ -214,9 +214,9 @@ it("a key acts on the task its card's file names: a card whose own id does not a
   });
   await settle();
   expect(p.key("one", "run")).not.toBeNull();
-  expect(p.row("two").querySelector("[data-act]")).toBeNull();
+  expect(p.row("two").querySelector(".tk-keys [data-act]")).toBeNull();
   expect(p.row("two").querySelector(".tk-name")?.textContent).toBe("copied");
-  expect(p.document.getElementById("schedule-bad name.md")?.querySelector("[data-act]")).toBeNull();
+  expect(p.document.getElementById("schedule-bad name.md")?.querySelector(".tk-keys [data-act]")).toBeNull();
   p.key("one", "switch")!.click();
   await settle();
   expect(p.called).toEqual(["cron disable one"]);
@@ -244,7 +244,8 @@ it("the name's whole text is a tip over its words alone, never over the row's bl
   const name = p.row("weekday").querySelector(".tk-name")!;
   expect(name.hasAttribute("title")).toBe(false);
   expect(p.row("weekday").hasAttribute("title")).toBe(false);
-  expect(name.querySelector(":scope > span")?.getAttribute("title")).toBe("检查我店铺里所有在售商品的价格并与竞品逐一比较");
+  expect(name.querySelector(":scope > button")?.hasAttribute("title")).toBe(false);
+  expect(name.querySelector(":scope > button > span")?.getAttribute("title")).toBe("检查我店铺里所有在售商品的价格并与竞品逐一比较");
 });
 
 it("twenty tasks make twenty rows, counted in the head", async () => {
@@ -261,4 +262,138 @@ it("speaks English where the board does", async () => {
   expect(rows(p.document).map((one) => one[2])).toEqual([["Weekdays at 08:30", "08:30", "Tomorrow, 08:30"], ["Once", "Tomorrow, 09:00"]]);
   expect(p.row("weekday").querySelector('[data-act="run"]')?.getAttribute("aria-label")).toBe("Run now “Price check”");
   expect(p.document.title).toBe("Background tasks");
+});
+
+it("the name shows the task's runs under the row, the newest first: five, then all at 「显示更多」; a pause and a resume without a mark; none, 「暂无运行记录」", async () => {
+  const runs: Card["runs"] = [
+    { status: "success", at: at(1, 8, 30) }, { status: "error", at: at(2, 8, 30) }, { status: "paused", at: at(2, 9) },
+    { status: "resumed", at: at(2, 9, 5) }, { status: "success", at: at(3, 8, 30) }, { status: "success", at: at(3, 9) }, { status: "running", at: at(3, 9, 58) },
+  ];
+  const p = page([card("weekday", { name: "价格检查", runs }), card("none", { name: "评论", next: at(5, 9) })]);
+  await settle();
+  const name = (id: string) => p.row(id).querySelector('[data-act="runs"]') as unknown as { click(): void; getAttribute(name: string): string | null };
+  const lines = (id: string) => [...p.row(id).querySelectorAll(".tk-runs > li")].map((one) => [one.querySelector(".tk-mark")?.getAttribute("data-step") ?? null, one.textContent]);
+  expect(p.row("weekday").querySelector(".tk-runs")).toBeNull();
+  expect(name("weekday").getAttribute("aria-expanded")).toBe("false");
+  name("weekday").click();
+  await settle();
+  expect(name("weekday").getAttribute("aria-expanded")).toBe("true");
+  expect(p.row("weekday").querySelector(".tk-runs")?.getAttribute("aria-label")).toBe("运行记录");
+  expect(lines("weekday")).toEqual([
+    ["now", "09:58 正在运行"], ["done", "09:00 已完成"], ["done", "08:30 已完成"], ["todo", "昨天 09:05 已恢复"], ["todo", "昨天 09:00 已暂停"], [null, "显示更多"],
+  ]);
+  expect(p.row("weekday").querySelector('[data-run="3"] .tk-mark')?.childNodes).toHaveLength(0);
+  (p.row("weekday").querySelector('[data-act="more"]') as unknown as { click(): void }).click();
+  await settle();
+  expect(lines("weekday").map((one) => one[1])).toEqual(["09:58 正在运行", "09:00 已完成", "08:30 已完成", "昨天 09:05 已恢复", "昨天 09:00 已暂停", "昨天 08:30 失败", "12月1日 周二 08:30 已完成"]);
+  expect(p.document.activeElement).toBe(p.row("weekday").querySelector('[data-run="5"]'));
+  // A change of the card keeps the runs open and draws the new one.
+  await p.change(card("weekday", { name: "价格检查", runs: [...runs.slice(0, 6), { status: "success", at: at(3, 9, 58) }] }));
+  expect(lines("weekday")[0]).toEqual(["done", "09:58 已完成"]);
+  name("weekday").click();
+  await settle();
+  expect(p.row("weekday").querySelector(".tk-runs")).toBeNull();
+  expect(p.document.activeElement).toBe(name("weekday"));
+  name("weekday").click();
+  await settle();
+  expect(lines("weekday")).toHaveLength(6);
+  name("none").click();
+  await settle();
+  expect(lines("none")).toEqual([[null, "暂无运行记录"]]);
+  expect(p.called).toEqual([]);
+});
+
+it("the runs in English", async () => {
+  const p = page([card("weekday", { name: "Price check", runs: [{ status: "paused", at: at(2, 9) }, { status: "error", at: at(3, 8, 30) }] }), card("none", { name: "Reviews" })], "en");
+  await settle();
+  for (const id of ["weekday", "none"]) (p.row(id).querySelector('[data-act="runs"]') as unknown as { click(): void }).click();
+  await settle();
+  expect([...p.document.querySelectorAll(".tk-runs > li")].map((one) => one.textContent)).toEqual(["Failed · 08:30", "Paused · Yesterday, 09:00", "No runs yet"]);
+  expect(p.row("weekday").querySelector(".tk-runs")?.getAttribute("aria-label")).toBe("Runs");
+  expect(p.row("weekday").querySelector('[data-act="delete"]')?.getAttribute("aria-label")).toBe("Delete “Price check”");
+});
+
+it("× asks the sheet's question first, 取消 and Escape keep the task; 删除 sends /cron delete with its id, the row goes, and the keyboard goes on", async () => {
+  const p = page([card("one", { name: "价格检查", next: at(3, 11) }), card("two", { name: "评论", next: at(3, 12) })]);
+  await settle();
+  const press = (id: string, act: string) => (p.row(id).querySelector(`[data-act="${act}"]`) as unknown as { click(): void }).click();
+  press("one", "delete");
+  await settle();
+  const ask = p.row("one").querySelector(".hc-ask")!;
+  expect(ask.getAttribute("role")).toBe("group");
+  expect(ask.querySelector("p")?.textContent).toBe("删除“价格检查”？其运行记录会一并删除。此操作无法撤销。");
+  expect([...ask.querySelectorAll("button")].map((one) => one.textContent)).toEqual(["取消", "删除"]);
+  expect(p.document.activeElement).toBe(ask.querySelector('[data-act="keep"]'));
+  press("one", "keep");
+  await settle();
+  expect(p.row("one").querySelector(".hc-ask")).toBeNull();
+  expect(p.document.activeElement).toBe(p.row("one").querySelector('[data-act="delete"]'));
+  press("one", "delete");
+  await settle();
+  p.row("one").querySelector(".hc-ask")!.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await settle();
+  expect(p.row("one").querySelector(".hc-ask")).toBeNull();
+  expect(p.document.activeElement).toBe(p.row("one").querySelector('[data-act="delete"]'));
+  expect(p.called).toEqual([]);
+  const out = held(p);
+  press("one", "delete");
+  await settle();
+  press("one", "delete-yes");
+  await settle();
+  expect(p.called).toEqual(["cron delete one"]);
+  // While pi has the call, the row stays, its × under the keyboard, and nothing is said.
+  expect(p.row("one").querySelector(".hc-ask")).toBeNull();
+  expect(p.document.activeElement).toBe(p.row("one").querySelector('[data-act="delete"]'));
+  press("one", "delete");
+  await settle();
+  expect(p.row("one").querySelector(".hc-ask")).toBeNull();
+  expect(await p.said()).toBe("");
+  out[0]!.resolve("handled");
+  await settle();
+  expect(p.document.getElementById("schedule-one.md")).toBeNull();
+  expect(p.document.activeElement).toBe(p.row("two").querySelector('[data-act="delete"]'));
+  expect(await p.said()).toBe("已删除定时任务");
+  // Answered, the row stays away while the package has not yet removed its card, and the keyboard stays where it went.
+  await p.hear("files");
+  expect(p.document.getElementById("schedule-one.md")).toBeNull();
+  expect(p.document.activeElement).toBe(p.row("two").querySelector('[data-act="delete"]'));
+  p.store.delete("schedule-one.md");
+  await p.hear("files");
+  expect(p.document.querySelectorAll(".tk-row")).toHaveLength(1);
+  p.answer.next = () => Promise.resolve("handled");
+  press("two", "delete");
+  await settle();
+  press("two", "delete-yes");
+  await settle();
+  expect(p.called).toEqual(["cron delete one", "cron delete two"]);
+  expect(p.document.activeElement).toBe(p.document.querySelector(".board-empty"));
+  expect(p.written).toEqual([]);
+});
+
+it("a delete pi refuses keeps the row as its card stands and says main's line alone, never 已删除", async () => {
+  const p = page([card("one", { name: "价格检查" })]);
+  await settle();
+  const heard: string[] = [];
+  new p.window.MutationObserver(() => { const now = p.document.getElementById("said")!.textContent; if (now !== "") heard.push(now); })
+    .observe(p.document.getElementById("said")!, { childList: true, characterData: true, subtree: true });
+  p.answer.next = () => Promise.reject(new Error("command_error: Task not found: one"));
+  (p.row("one").querySelector('[data-act="delete"]') as unknown as { click(): void }).click();
+  await settle();
+  (p.row("one").querySelector('[data-act="delete-yes"]') as unknown as { click(): void }).click();
+  await settle();
+  expect(p.called).toEqual(["cron delete one"]);
+  expect(p.row("one").querySelector(".tk-name")?.textContent).toBe("价格检查");
+  expect(p.row("one").querySelector(".hc-ask")).toBeNull();
+  expect(await p.said()).toBe("没有成功，请重试。");
+  expect(heard).toEqual(["没有成功，请重试。"]);
+  expect(p.document.activeElement).toBe(p.row("one").querySelector('[data-act="delete"]'));
+});
+
+it("a task that is off has no ▶, its × and its runs still there", async () => {
+  const { next: _next, ...off } = card("off", { name: "月报", enabled: false, runs: [{ status: "paused", at: at(3, 9) }] });
+  const p = page([off]);
+  await settle();
+  expect(p.key("off", "run")).toBeNull();
+  expect(p.row("off").querySelector(".tk-slot")).not.toBeNull();
+  expect([...p.row("off").querySelectorAll(".tk-keys [data-act]")].map((one) => one.getAttribute("data-act"))).toEqual(["switch", "delete"]);
 });

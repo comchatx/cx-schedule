@@ -32,7 +32,10 @@ export type Card = {
   readonly enabled: boolean;
   readonly next?: string;
   readonly last?: { readonly status: "running" | "success" | "error"; readonly at: string };
+  /** What the scheduler keeps of the task's history (at most 25, the oldest first): each run, pause and resume, with when it began. */
+  readonly runs: readonly Run[];
 };
+export type Run = { readonly status: "running" | "success" | "error" | "paused" | "resumed"; readonly at: string };
 
 /** The scheduler's key for a conversation (`sessionStorageKey`): the sha256 of its id, in hexadecimal. */
 export const conversationKey = (sessionId: string): string => createHash("sha256").update(sessionId).digest("hex");
@@ -61,6 +64,7 @@ export function personDir(cwd: string, facts: string | undefined = process.env[P
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
 const when = (value: unknown): string | undefined => (typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : undefined);
 const STATUSES = new Set(["running", "success", "error"]);
+const KEPT = new Set([...STATUSES, "paused", "resumed"]);
 const history = (task: Stored): readonly { readonly status?: unknown; readonly createdAt?: unknown }[] => (Array.isArray(task.runHistory) ? task.runHistory : []);
 
 /** When the last run began or ended, as the sheet reads it: a success's `lastRunAt`; a failure's or a hand-over's own entry's start. */
@@ -70,6 +74,12 @@ function lastOf(task: Stored): Card["last"] {
   const at = status === "success" ? when(task.lastRunAt) : when(history(task).findLast((one) => one?.status === status)?.createdAt);
   return at === undefined ? undefined : { status: status as "running" | "success" | "error", at };
 }
+
+/** The history as the scheduler keeps it, each entry's status and its `createdAt`; an entry it would not have written is left out. */
+const runsOf = (task: Stored): Run[] => history(task).flatMap((one) => {
+  const at = when(one?.createdAt);
+  return typeof one?.status === "string" && KEPT.has(one.status) && at !== undefined ? [{ status: one.status as Run["status"], at }] : [];
+});
 
 /** A task's card, or none where the stored task has no id a file can carry. */
 export function cardOf(task: Stored): Card | undefined {
@@ -81,7 +91,7 @@ export function cardOf(task: Stored): Card | undefined {
   return {
     file: `${PREFIX}${task.id}.md`, id: task.id, name,
     schedule: { type: typeof task.type === "string" ? task.type : "", expr: typeof task.schedule === "string" ? task.schedule.trim() : "" },
-    enabled, ...(next === undefined ? {} : { next }), ...(last === undefined ? {} : { last }),
+    enabled, ...(next === undefined ? {} : { next }), ...(last === undefined ? {} : { last }), runs: runsOf(task),
   };
 }
 
@@ -90,6 +100,7 @@ export function cardText(card: Card): string {
   const facts: [string, unknown][] = [["kind", "task"], ["type", "schedule"], ["id", card.id], ["name", card.name], ["schedule", card.schedule], ["enabled", card.enabled]];
   if (card.next !== undefined) facts.push(["next", card.next]);
   if (card.last !== undefined) facts.push(["last", card.last]);
+  facts.push(["runs", card.runs]);
   return `---\n${facts.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n`;
 }
 

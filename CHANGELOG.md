@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- A card carries the task's runs, `runs: [{ status, at }]`, from the scheduler's `runHistory` (at most 25): each run's result, each pause and each resume, with when it began.
+- On the 后台任务 page a task's name shows its runs under the row, the newest first: five, then up to 25 at 「显示更多」.
+- × after the switch deletes a task after the question 「删除“{name}”？其运行记录会一并删除。此操作无法撤销。」, by the scheduler's own `/cron delete <id>`.
+
 ## 0.5.3
 
 - The skill says what pi-task-scheduler 0.1.45 does with a once-task whose time passed while the box slept: it turns the task off and marks it `error`, its `lastError` ending "is in the past". It said the task was not marked `error`.

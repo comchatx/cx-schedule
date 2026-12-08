@@ -34,7 +34,7 @@ function tree(files: Record<string, unknown>) {
 it("reads each row of the sheet's table from the task as the scheduler stores it, and nothing else", () => {
   expect(cardOf(task({ lastStatus: "success", lastRunAt: "2026-12-03T08:30:02.000Z" }))).toEqual({
     file: CARD, id: ID, name: "Check the price of my top listing", schedule: { type: "cron", expr: "30 8 * * 1-5" }, enabled: true,
-    next: "2026-12-04T08:30:00.000Z", last: { status: "success", at: "2026-12-03T08:30:02.000Z" },
+    next: "2026-12-04T08:30:00.000Z", last: { status: "success", at: "2026-12-03T08:30:02.000Z" }, runs: [],
   });
   expect(cardOf(task({ name: "  Price check  " }))).toMatchObject({ name: "Price check" });
   expect(cardOf(task())).not.toHaveProperty("last");
@@ -53,6 +53,27 @@ it("reads each row of the sheet's table from the task as the scheduler stores it
   expect(cardOf(task({ type: "cron", schedule: "0 8 1 * *" }))?.schedule).toEqual({ type: "cron", expr: "0 8 1 * *" });
   expect(cardOf(task({ id: "../x" }))).toBeUndefined();
   expect(cardText(cardOf(task({ description: "cx's own words" }))!)).not.toContain("cx's own words");
+});
+
+it("carries the task's history as the scheduler keeps it, each entry's status and start, the oldest first; an entry it would not write is left out", () => {
+  const history = [
+    { id: "1", status: "success", message: "Run completed", createdAt: "2026-12-01T08:30:00.000Z", sessionId: "s" },
+    { id: "2", status: "paused", message: "Task paused", createdAt: "2026-12-01T09:00:00.000Z" },
+    { id: "3", status: "resumed", message: "Task resumed", createdAt: "2026-12-01T09:05:00.000Z" },
+    { id: "4", status: "skipped", createdAt: "2026-12-02T08:30:00.000Z" },
+    { id: "5", status: "error", message: "x", createdAt: "not a time" },
+    { id: "6", status: "running", message: "Run started", createdAt: "2026-12-03T08:30:00.000Z" },
+  ];
+  const one = cardOf(task({ lastStatus: "running", runHistory: history }))!;
+  expect(one.runs).toEqual([
+    { status: "success", at: "2026-12-01T08:30:00.000Z" }, { status: "paused", at: "2026-12-01T09:00:00.000Z" },
+    { status: "resumed", at: "2026-12-01T09:05:00.000Z" }, { status: "running", at: "2026-12-03T08:30:00.000Z" },
+  ]);
+  expect(cardText(one)).toContain(`\nruns: ${JSON.stringify(one.runs)}\n`);
+  expect(cardText(one)).not.toContain("Run completed");
+  expect(cardOf(task({ runHistory: "x" }))?.runs).toEqual([]);
+  const full = Array.from({ length: 25 }, (_, n) => ({ id: String(n), status: "success", createdAt: new Date(Date.UTC(2026, 11, 1, n)).toISOString() }));
+  expect(cardOf(task({ runHistory: full }))?.runs).toHaveLength(25);
 });
 
 it("draws only this conversation's task file, found by the scheduler's own name for it: another file in the directory is never read", () => {
