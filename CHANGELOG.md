@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- A press answered no longer draws its row as it stood before the press, the switch on again after a task was switched off. After the scheduler's command, the page calls the package's new `/cx-background sync`, which writes the tab's cards and answers once they stand; the page then reads the tab once and draws it, the row's keys live.
+
 ## 0.6.0
 
 - A card carries the task's runs, `runs: [{ status, at }]`, from the scheduler's `runHistory` (at most 25): each run's result, each pause and each resume, with when it began.
