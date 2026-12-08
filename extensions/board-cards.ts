@@ -10,10 +10,10 @@ export const TAB = "后台任务";
 export const PERSON_FACTS = "CX_PERSON_FACTS";
 /** pi-subagents' mark of the process that hosts helpers' sessions: no scheduler of the seller's conversations runs there. */
 export const CHILD = "PI_SUBAGENT_CHILD";
+/** The package's own command, which its page calls through the board. */
+export const COMMAND = "cx-background";
 /** The scheduler's own settings key, where the box points its `dataDir`. */
 export const SETTINGS_KEY = "pi-scheduler";
-/** The command the page's move key calls (`comchatx.board.commands`), run on the presser's pi. */
-export const COMMAND = "cx-background";
 /** A card of this package's in the tab; the tab's other files are not this package's. */
 const PREFIX = "schedule-";
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -207,8 +207,9 @@ export function move(dataDir: string, sessionId: string, id: string, person: str
 }
 
 /**
- * The board's 后台任务 tab, kept as this conversation's task file stands: at each session start, and at each change of the scheduler's
- * directory while the session lasts. The page's keys call the scheduler's own command through the board; nothing here takes them.
+ * The board's 后台任务 tab, kept as this conversation's task file stands: at each session start, at each change of the scheduler's
+ * directory while the session lasts, and at `/cx-background sync`. The page's keys call the scheduler's own command through the board,
+ * then `sync`, which answers once the cards stand as the scheduler's file does: the page reads the tab after that answer.
  */
 export function boardCards(pi: ExtensionAPI): void {
   if (process.env[CHILD] === "1") return;
@@ -234,11 +235,24 @@ export function boardCards(pi: ExtensionAPI): void {
   });
   pi.on("session_shutdown", end);
   pi.registerCommand(COMMAND, {
-    description: "Board keys for scheduled tasks. Subcommand: move <task-id>, to the organisation's board.",
+    description: "Board keys for scheduled tasks. Subcommands: move <task-id>, to the organisation's board; sync, which writes the 后台任务 cards as the task file stands now.",
     handler: async (args, ctx) => {
       const [verb, id, ...more] = args.trim().split(/\s+/);
-      if (verb !== "move" || id === undefined || more.length > 0 || !ID.test(id)) { ctx.ui.notify(`Usage: /${COMMAND} move <task-id>`, "error"); return; }
-      const refused = move(dataDirOf(ctx.cwd, isProjectTrusted(ctx)), ctx.sessionManager.getSessionId(), id, personDir(ctx.cwd));
+      const dataDir = dataDirOf(ctx.cwd, isProjectTrusted(ctx));
+      const session = ctx.sessionManager.getSessionId();
+      if (verb === "sync" && id === undefined) {
+        const person = personDir(ctx.cwd);
+        if (person === undefined) { ctx.ui.notify("No board for this conversation.", "error"); return; }
+        const org = organisationDir();
+        try {
+          mirror(tasksFile(dataDir, session), person, org === undefined ? undefined : { dir: org, moved: movedFile(dataDir, session) });
+        } catch {
+          ctx.ui.notify("The cards were not written.", "error");
+        }
+        return;
+      }
+      if (verb !== "move" || id === undefined || more.length > 0 || !ID.test(id)) { ctx.ui.notify(`Usage: /${COMMAND} move <task-id> | sync`, "error"); return; }
+      const refused = move(dataDir, session, id, personDir(ctx.cwd));
       ctx.ui.notify(refused ?? `Moved: ${id}`, refused === undefined ? "info" : "error");
     },
   });

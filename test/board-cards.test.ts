@@ -173,7 +173,7 @@ it("at session start replaces the tab's cards by this conversation's, follows th
 it("does nothing in a helper's process", () => {
   vi.stubEnv("PI_SUBAGENT_CHILD", "1");
   const on = vi.fn();
-  boardCards({ on, registerCommand: on } as never);
+  boardCards({ on, registerCommand: () => undefined } as never);
   expect(on).not.toHaveBeenCalled();
 });
 

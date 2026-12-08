@@ -32,8 +32,11 @@ function page(files: Card[], locale: "zh" | "en" = "zh", extra: Record<string, s
   const heard = new Map<string, (() => void)[]>();
   const called: string[] = [];
   const written: string[] = [];
-  /** How pi answers the next call; "handled" unless a test says otherwise. */
+  /** How pi answers the next scheduler command; "handled" unless a test says otherwise. */
   const answer = { next: (): Promise<string> => Promise.resolve("handled") };
+  /** Each `/cx-background sync` the page called, and how the package answers it: by default the cards already stand, "handled". */
+  const synced: string[] = [];
+  const sync = { next: (): Promise<string> => Promise.resolve("handled") };
   const cxBoard: Record<string, unknown> = {
     context: { locale, ...context },
     on: (name: string, listener: () => void) => { heard.set(name, [...(heard.get(name) ?? []), listener]); },
@@ -41,7 +44,11 @@ function page(files: Card[], locale: "zh" | "en" = "zh", extra: Record<string, s
     read: async (file: string) => { const one = store.get(file); if (one === undefined) throw new Error("missing"); return one.text; },
     write: async (file: string) => { written.push(file); throw new Error("not this page's"); },
   };
-  if (commands) cxBoard["command"] = (name: string, text: string, options?: { person?: string }) => { called.push(`${name} ${text}${options === undefined ? "" : ` ${JSON.stringify(options)}`}`); return answer.next(); };
+  if (commands) cxBoard["command"] = (name: string, text: string, options?: { person?: string }) => {
+    if (name === "cx-background" && text === "sync") { synced.push(`${text}${options === undefined ? "" : ` ${JSON.stringify(options)}`}`); return sync.next(); }
+    called.push(`${name} ${text}${options === undefined ? "" : ` ${JSON.stringify(options)}`}`);
+    return answer.next();
+  };
   Object.assign(window, { cxBoard });
   new Function("window", "document", "setInterval", scripts[0]!)(window, window.document, () => 0);
   const hear = async (name: string) => { for (const one of heard.get(name) ?? []) one(); await settle(); };
@@ -50,7 +57,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", extra: Record<string, s
   const row = (id: string) => window.document.getElementById(`schedule-${id}.md`)!;
   const said = async () => { await new Promise((done) => setTimeout(done, 60)); return window.document.getElementById("said")!.textContent; };
   const key = (id: string, act: "run" | "switch") => p().row(id).querySelector(`[data-act="${act}"]`) as unknown as { click(): void; dispatchEvent(event: unknown): boolean; getAttribute(name: string): string | null } | null;
-  const result = { window, document: window.document, store, hear, change, row, said, called, written, answer, key, cxBoard };
+  const result = { window, document: window.document, store, hear, change, row, said, called, written, answer, synced, sync, key, cxBoard };
   const p = () => result;
   return result;
 }
@@ -109,7 +116,7 @@ function held(p: ReturnType<typeof page>) {
   return out;
 }
 
-it("▶ calls the scheduler's own /cron run with the task's id and turns while pi has it; handled, nothing more is said, it turns on until its card speaks, and the card says the rest", async () => {
+it("▶ calls the scheduler's own /cron run with the task's id and turns while pi has it; handled, the package's sync, then the row as the tab reads it, and the card says the rest", async () => {
   const p = page([card("weekday", { name: "价格检查" })]);
   await settle();
   const out = held(p);
@@ -122,8 +129,8 @@ it("▶ calls the scheduler's own /cron run with the task's id and turns while p
   expect(await p.said()).toBe("正在运行");
   out[0]!.resolve("handled");
   await settle();
-  expect(p.row("weekday").getAttribute("data-state")).toBe("running");
-  expect(p.key("weekday", "run")).toBeNull();
+  expect(p.synced).toEqual(["sync"]);
+  expect(p.row("weekday").getAttribute("data-state")).toBe("waiting");
   await p.change(card("weekday", { name: "价格检查", last: { status: "running", at: at(3, 10) } }));
   expect(p.row("weekday").querySelector(".hc-spin")).not.toBeNull();
   await p.change(card("weekday", { name: "价格检查", last: { status: "success", at: at(3, 10) } }));
@@ -152,7 +159,7 @@ it("the switch calls /cron disable and enable, by a press and by Space, the keyb
   expect(p.written).toEqual([]);
 });
 
-it("a row drawn pressed takes no second press until pi answers its call and its card shows it; another row's keys stay free", async () => {
+it("a row drawn pressed takes no second press until pi answers its call and the package its sync; another row's keys stay free", async () => {
   const p = page([card("one"), card("two")]);
   await settle();
   const out = held(p);
@@ -165,17 +172,18 @@ it("a row drawn pressed takes no second press until pi answers its call and its 
   p.key("two", "run")!.click();
   await settle();
   expect(p.called).toEqual(["cron disable one", "cron run two"]);
+  const sync = (() => { let done!: (value: string) => void; p.sync.next = () => new Promise((resolve) => { done = resolve; }); return () => done("handled"); })();
   out[0]!.resolve("handled");
   await settle();
   p.key("one", "switch")!.click();
   await settle();
   expect(p.called).toEqual(["cron disable one", "cron run two"]);
-  const { next: _next, ...off } = card("one", { enabled: false });
-  await p.change(off);
+  sync();
+  await settle();
   p.answer.next = () => Promise.resolve("handled");
   p.key("one", "switch")!.click();
   await settle();
-  expect(p.called).toEqual(["cron disable one", "cron run two", "cron enable one"]);
+  expect(p.called).toEqual(["cron disable one", "cron run two", "cron disable one"]);
 });
 
 it("says main's own line only where the call is refused, the row back as its card stands; a handled call says nothing", async () => {
@@ -465,6 +473,8 @@ it("on the organisation's board a row carries its maker's letter, and ▶, the s
   (p.row("wang").querySelector('[data-act="delete-yes"]') as unknown as { click(): void }).click();
   await settle();
   expect(p.called).toEqual(['cron run li {"person":"acct-li"}', 'cron disable li {"person":"acct-li"}', 'cron delete wang {"person":"acct-wang"}']);
+  // Each press's sync runs on the pi that wrote the card: the owner's.
+  expect(p.synced).toEqual(['sync {"person":"acct-li"}', 'sync {"person":"acct-li"}', 'sync {"person":"acct-wang"}']);
 });
 
 it("the maker's mark in English; a card with an owner is drawn on the organisation's board alone: on one's own, or where the board does not say which it is, its row is left out", async () => {
@@ -532,24 +542,86 @@ it("answered, a switched-off row is never drawn on while the read after the answ
   expect(p.called).toEqual(["cron disable one", "cron enable one"]);
 });
 
-it("answered before the package writes the card, with no word from the board: the row stays off and still, as the scheduler holds it; the card and the board's word let it go", async () => {
+it("the mirror late, with no word from the board: the package's sync writes the card and answers, the row is drawn off and its keys act", async () => {
   const on = card("one", { name: "每分钟回复 OK", schedule: { type: "interval", expr: "1m" }, next: at(3, 10, 1) });
   const p = page([on]);
   await settle();
+  const { next: _next, ...off } = { ...on, enabled: false };
+  // pi answers the scheduler's command before the watch has written the card; the sync writes it, then answers.
+  p.sync.next = () => { p.store.set(off.file, { text: cardText(off), modified: 2000 }); return Promise.resolve("handled"); };
   p.key("one", "switch")!.click();
   await settle();
-  await settle();
-  // The read after the answer found the card as it stood: the scheduler has the task off, and so does the row.
+  expect(p.synced).toEqual(["sync"]);
   expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
   expect(p.key("one", "run")).toBeNull();
   expect(p.row("one").querySelector(".tk-end")).toBeNull();
-  p.key("one", "switch")!.click();
-  await settle();
-  expect(p.called).toEqual(["cron disable one"]);
-  const { next: _next, ...off } = { ...on, enabled: false };
-  await p.change(off);
-  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
+  p.sync.next = () => Promise.resolve("handled");
   p.key("one", "switch")!.click();
   await settle();
   expect(p.called).toEqual(["cron disable one", "cron enable one"]);
+});
+
+it("a word from the board for another card while the sync is out: the pressed row is never drawn on", async () => {
+  const on = card("one", { name: "每分钟回复 OK", schedule: { type: "interval", expr: "1m" }, next: at(3, 10, 1) });
+  const p = page([on, card("two", { name: "评论" })]);
+  await settle();
+  let synced!: () => void;
+  p.sync.next = () => new Promise((done) => { synced = () => done("handled"); });
+  p.key("one", "switch")!.click();
+  await settle();
+  await p.change(card("two", { name: "评论", last: { status: "success", at: at(3, 10) } }));
+  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
+  expect(p.key("one", "run")).toBeNull();
+  expect(p.row("one").querySelector(".tk-end")).toBeNull();
+  const { next: _next, ...off } = { ...on, enabled: false };
+  p.store.set(off.file, { text: cardText(off), modified: 2000 });
+  synced();
+  await settle();
+  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
+  expect(p.key("one", "run")).toBeNull();
+});
+
+it("a pressed row whose card the read after the sync cannot read is not drawn from the card before the press: it is left out until a read finds it", async () => {
+  const on = card("one", { name: "每分钟回复 OK", schedule: { type: "interval", expr: "1m" }, next: at(3, 10, 1) });
+  const p = page([on, card("two", { name: "评论" })]);
+  await settle();
+  const read = p.cxBoard["read"] as (file: string) => Promise<string>;
+  p.cxBoard["read"] = (file: string) => (file === on.file ? Promise.reject(new Error("unreadable")) : read(file));
+  p.key("one", "switch")!.click();
+  await settle();
+  expect(p.document.getElementById(on.file)).toBeNull();
+  expect(p.row("two")).not.toBeNull();
+  p.cxBoard["read"] = read;
+  const { next: _next, ...off } = { ...on, enabled: false };
+  await p.change(off);
+  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
+});
+
+it("a press the scheduler answers without changing the card is released all the same: the row as the read finds it, its keys live", async () => {
+  const p = page([card("one", { name: "价格检查" })]);
+  await settle();
+  p.key("one", "run")!.click();
+  await settle();
+  expect(p.synced).toEqual(["sync"]);
+  expect(p.row("one").getAttribute("data-state")).toBe("waiting");
+  p.key("one", "switch")!.click();
+  await settle();
+  p.key("one", "run")!.click();
+  await settle();
+  expect(p.called).toEqual(["cron run one", "cron disable one", "cron run one"]);
+});
+
+it("a refused sync is said with main's line, and the row is drawn as the read finds it", async () => {
+  const on = card("one", { name: "价格检查" });
+  const p = page([on]);
+  await settle();
+  p.sync.next = () => Promise.reject(new Error("command_error: The cards were not written."));
+  p.key("one", "switch")!.click();
+  await settle();
+  expect(await p.said()).toBe("没有成功，请重试。");
+  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("true");
+  p.sync.next = () => Promise.resolve("handled");
+  p.key("one", "switch")!.click();
+  await settle();
+  expect(p.called).toEqual(["cron disable one", "cron disable one"]);
 });
