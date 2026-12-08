@@ -181,7 +181,6 @@
     if (press === "off") return { ...one, enabled: false, next: undefined };
     if (press === "on") return { ...one, enabled: true };
     if (press === "run") return { ...one, last: { status: "running", at: Date.now() } };
-    if (press === "delete") return undefined;
     return one;
   }
   /** How a row stands: its prompt being handed to cx; off; its last run failed; else waiting for its next run. */
@@ -250,17 +249,22 @@
 
   /** The scheduler's own words for each key (`/cron run|enable|disable <id>`). */
   const VERBS = { run: "run", on: "enable", off: "disable", delete: "delete" };
-  /** A press: the scheduler's command, called once on the seller's pi. Done, the card shows it when the package writes it; refused, the page says so. */
+  /**
+   * A press: the scheduler's command, called once on the seller's pi. Done, the card shows it when the package writes it, and the
+   * answer is true; refused, the page says so.
+   */
   async function pressOn(one, press) {
-    if (calling.has(one.file) || !keyed) return;
+    if (calling.has(one.file) || !keyed) return false;
     calling.set(one.file, press);
     draw();
     try {
       await board.command("cron", `${VERBS[press]} ${one.id}`);
       if (press === "delete") gone.add(one.file);
+      return true;
     } catch (error) {
       if (error?.message === "unavailable") { keyed = false; hush(); }
       else say(w().notDone);
+      return false;
     } finally {
       calling.delete(one.file);
       draw();
@@ -325,7 +329,7 @@
         onkeyup: (event) => { if (event.key === " ") event.preventDefault(); } }, h("i", { "aria-hidden": "true" })),
       // Delete, as a command's ×: the question first, across the row.
       h("button", { type: "button", class: "hc-mark", "data-act": "delete", "aria-label": w().named(w().del, one.name), title: w().del,
-        onclick: () => { asking.add(one.file); draw(); focusOn(one, '[data-act="keep"]'); } }, icon("M6.5 6.5l11 11", "M17.5 6.5l-11 11")),
+        onclick: () => { if (calling.has(one.file)) return; asking.add(one.file); draw(); focusOn(one, '[data-act="keep"]'); } }, icon("M6.5 6.5l11 11", "M17.5 6.5l-11 11")),
     ];
     const keep = () => { asking.delete(one.file); draw(); focusOn(one, '[data-act="delete"]'); };
     const ask = keys.length > 0 && asking.has(one.file) && h("div", { class: "hc-ask", role: "group", "aria-label": w().delAsk(one.name),
@@ -333,15 +337,23 @@
       h("p", { dir: "auto" }, w().delAsk(one.name)), h("div", {},
         h("button", { type: "button", "data-act": "keep", onclick: keep }, w().cancel),
         h("button", { type: "button", "data-act": "delete-yes", onclick: () => {
-          // The keyboard goes on as main's board hands it on when a card leaves: the row after it as they stood, else the one before;
-          // there its ×, else its first key. With none left, the empty line.
+          // The row stays, its × under the keyboard, while pi has the call. Answered, the row leaves and the keyboard goes on as main's
+          // board hands it on when a card leaves: the row after it as they stood, else the one before; there its ×, else its first key.
+          // With none left, the empty line. Refused, the row stays and the page says so.
           const place = [...page.querySelectorAll(".tk-row")].findIndex((each) => each.id === one.file);
-          asking.delete(one.file); open.delete(one.file); every.delete(one.file);
-          pressOn(one, "delete");
-          say(w().deleted);
-          const left = [...page.querySelectorAll(".tk-row")];
-          const next = left[Math.min(place, left.length - 1)];
-          (next?.querySelector('[data-act="delete"]') ?? next?.querySelector("[data-act]") ?? page.querySelector(".board-empty"))?.focus({ preventScroll: true });
+          asking.delete(one.file);
+          draw();
+          focusOn(one, '[data-act="delete"]');
+          pressOn(one, "delete").then((done) => {
+            if (!done) return;
+            open.delete(one.file); every.delete(one.file);
+            say(w().deleted);
+            // The keyboard is handed on only where it was left on the row that went.
+            if (document.activeElement !== document.body && document.activeElement !== null) return;
+            const left = [...page.querySelectorAll(".tk-row")];
+            const next = left[Math.min(place, left.length - 1)];
+            (next?.querySelector('[data-act="delete"]') ?? next?.querySelector("[data-act]") ?? page.querySelector(".board-empty"))?.focus({ preventScroll: true });
+          });
         } }, w().del)));
     const shows = open.has(one.file);
     const name = h("h3", { class: "bp-name tk-name tk-named", id: `${one.file}-name`, dir: "auto" },

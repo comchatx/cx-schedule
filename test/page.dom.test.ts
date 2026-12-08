@@ -341,11 +341,18 @@ it("× asks the sheet's question first, 取消 and Escape keep the task; 删除 
   press("one", "delete-yes");
   await settle();
   expect(p.called).toEqual(["cron delete one"]);
+  // While pi has the call, the row stays, its × under the keyboard, and nothing is said.
+  expect(p.row("one").querySelector(".hc-ask")).toBeNull();
+  expect(p.document.activeElement).toBe(p.row("one").querySelector('[data-act="delete"]'));
+  press("one", "delete");
+  await settle();
+  expect(p.row("one").querySelector(".hc-ask")).toBeNull();
+  expect(await p.said()).toBe("");
+  out[0]!.resolve("handled");
+  await settle();
   expect(p.document.getElementById("schedule-one.md")).toBeNull();
   expect(p.document.activeElement).toBe(p.row("two").querySelector('[data-act="delete"]'));
   expect(await p.said()).toBe("已删除定时任务");
-  out[0]!.resolve("handled");
-  await settle();
   // Answered, the row stays away while the package has not yet removed its card, and the keyboard stays where it went.
   await p.hear("files");
   expect(p.document.getElementById("schedule-one.md")).toBeNull();
@@ -363,9 +370,12 @@ it("× asks the sheet's question first, 取消 and Escape keep the task; 删除 
   expect(p.written).toEqual([]);
 });
 
-it("a delete pi refuses brings the row back as its card stands and says main's line", async () => {
+it("a delete pi refuses keeps the row as its card stands and says main's line alone, never 已删除", async () => {
   const p = page([card("one", { name: "价格检查" })]);
   await settle();
+  const heard: string[] = [];
+  new p.window.MutationObserver(() => { const now = p.document.getElementById("said")!.textContent; if (now !== "") heard.push(now); })
+    .observe(p.document.getElementById("said")!, { childList: true, characterData: true, subtree: true });
   p.answer.next = () => Promise.reject(new Error("command_error: Task not found: one"));
   (p.row("one").querySelector('[data-act="delete"]') as unknown as { click(): void }).click();
   await settle();
@@ -375,6 +385,8 @@ it("a delete pi refuses brings the row back as its card stands and says main's l
   expect(p.row("one").querySelector(".tk-name")?.textContent).toBe("价格检查");
   expect(p.row("one").querySelector(".hc-ask")).toBeNull();
   expect(await p.said()).toBe("没有成功，请重试。");
+  expect(heard).toEqual(["没有成功，请重试。"]);
+  expect(p.document.activeElement).toBe(p.row("one").querySelector('[data-act="delete"]'));
 });
 
 it("a task that is off has no ▶, its × and its runs still there", async () => {
