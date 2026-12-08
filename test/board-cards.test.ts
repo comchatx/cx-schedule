@@ -219,8 +219,11 @@ it("a task the record gives the organisation is drawn on its board with its owne
   vi.stubEnv("CX_PERSON_FACTS", FACTS(box.person, org));
   mirror(box.own, box.person, organisation);
   expect(Object.keys(box.cards())).toEqual([CARD, "schedule-3f1c2a9e-0000-4000-8000-000000000002.md"]);
-  expect(move(box.data, "conversation-a", ID)).toBeUndefined();
-  expect(move(box.data, "conversation-a", ID)).toBeUndefined();
+  expect(move(box.data, "conversation-a", ID, box.person)).toBeUndefined();
+  // Answered, the organisation's card stands and the person's own has gone.
+  expect(Object.keys(box.cards())).toEqual(["schedule-3f1c2a9e-0000-4000-8000-000000000002.md"]);
+  expect(readdirSync(orgTab)).toContain(CARD);
+  expect(move(box.data, "conversation-a", ID, box.person)).toBeUndefined();
   expect(JSON.parse(readFileSync(organisation.moved, "utf8"))).toEqual([ID]);
   mirror(box.own, box.person, organisation);
   expect(Object.keys(box.cards())).toEqual(["schedule-3f1c2a9e-0000-4000-8000-000000000002.md"]);
@@ -237,9 +240,29 @@ it("a task the record gives the organisation is drawn on its board with its owne
 it("move refuses, as the scheduler does, a task this conversation does not hold and a person in no organisation", () => {
   const box = tree({ [A]: [task()] });
   vi.stubEnv("CX_PERSON_FACTS", FACTS(box.person, join(box.root, "board", "org-1")));
-  expect(move(box.data, "conversation-a", "no-such-task")).toBe("Task not found: no-such-task");
-  expect(move(box.data, "conversation-b", ID)).toBe(`Task not found: ${ID}`);
+  expect(move(box.data, "conversation-a", "no-such-task", box.person)).toBe("Task not found: no-such-task");
+  expect(move(box.data, "conversation-b", ID, box.person)).toBe(`Task not found: ${ID}`);
   vi.stubEnv("CX_PERSON_FACTS", FACTS(box.person));
-  expect(move(box.data, "conversation-a", ID)).toBe("Not a member of an organisation.");
+  expect(move(box.data, "conversation-a", ID, box.person)).toBe("Not a member of an organisation.");
   expect(() => readFileSync(movedFile(box.data, "conversation-a"))).toThrow();
+});
+
+it("a move the organisation's board does not take is refused, and the task stays on the person's own board: no record, no card lost", () => {
+  const box = tree({ [A]: [task({ name: "Price check" })] });
+  const org = join(box.root, "board", "org-1");
+  mkdirSync(org, { recursive: true });
+  // The organisation's 后台任务 cannot be made: a file holds its name.
+  writeFileSync(join(org, TAB), "not a tab\n");
+  vi.stubEnv("CX_PERSON_FACTS", FACTS(box.person, org));
+  const organisation = { dir: org, moved: movedFile(box.data, "conversation-a") };
+  mirror(box.own, box.person);
+  expect(Object.keys(box.cards())).toEqual([CARD]);
+  expect(move(box.data, "conversation-a", ID, box.person)).toBe("The organisation's board did not take the task.");
+  expect(() => readFileSync(organisation.moved)).toThrow();
+  expect(Object.keys(box.cards())).toEqual([CARD]);
+  expect(readFileSync(join(org, TAB), "utf8")).toBe("not a tab\n");
+  // A record written before the organisation's tab stopped taking cards: the mirror leaves the person's own card where it is.
+  writeFileSync(organisation.moved, JSON.stringify([ID]));
+  expect(() => mirror(box.own, box.person, organisation)).toThrow();
+  expect(Object.keys(box.cards())).toEqual([CARD]);
 });

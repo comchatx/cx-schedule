@@ -56,7 +56,7 @@ export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], w
   const close = async (): Promise<void> => { await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" } as never); session.dispose(); };
   const orgTab = join(org, TAB);
   const orgCards = (): Record<string, string> => { try { return Object.fromEntries(readdirSync(orgTab).filter((one) => one.endsWith(".md")).map((one) => [one, readFileSync(join(orgTab, one), "utf8")])); } catch { return {}; } };
-  return { session, faux, cards, orgCards, tab, data, notices, errors, close };
+  return { session, faux, cards, orgCards, orgTab, tab, data, notices, errors, close };
 }
 
 export const users = (session: { messages: readonly { role: string; content?: unknown }[] }): string[] =>

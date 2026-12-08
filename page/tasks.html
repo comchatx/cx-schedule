@@ -427,7 +427,8 @@
   function draw() {
     const focused = document.activeElement;
     const held = focused?.closest?.(".tk-row") ? { file: focused.closest(".tk-row").id, act: focused.dataset.act } : undefined;
-    const all = [...cards.values()].filter((one) => !gone.has(one.file)).map((one) => (calling.has(one.file) ? pressedAs(one, calling.get(one.file)) : one)).filter(Boolean);
+    // A card with an owner is the organisation's: drawn on its board alone, never as one's own.
+    const all = [...cards.values()].filter((one) => !gone.has(one.file) && (one.owner === undefined || onOrg())).map((one) => (calling.has(one.file) ? pressedAs(one, calling.get(one.file)) : one)).filter(Boolean);
     page.replaceChildren(...(all.length === 0 ? [h("p", { class: "board-empty", tabindex: "-1" }, w().empty)] : [list("schedule", schedules(all))]));
     if (held?.act) {
       const again = document.getElementById(held.file)?.querySelector(`[data-act="${held.act}"]`);

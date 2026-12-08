@@ -1,4 +1,5 @@
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import { chmodSync, existsSync } from "node:fs";
 import { expect, it } from "vitest";
 import { boardCards } from "../extensions/board-cards.js";
 import { box, until, users } from "./box.js";
@@ -142,6 +143,26 @@ it("move in no organisation is refused by an error notice, and the card stays", 
     expect(pi.errors).toEqual(["Not a member of an organisation."]);
     expect(pi.cards()[file]).toBeDefined();
   } finally {
+    await pi.close();
+  }
+}, 30_000);
+
+it("move where the organisation's board does not take the card is refused by an error notice: no Moved, and the card stays on the person's own", async () => {
+  const pi = await box([boardCards], (one) => one, true);
+  try {
+    // The organisation's 后台任务 takes no file: the mirror made it at the session's start, and it is now read-only.
+    await until(() => (existsSync(pi.orgTab) ? true : undefined), "the organisation's tab");
+    chmodSync(pi.orgTab, 0o500);
+    const [file, , id] = await withTask(pi);
+    expect(await background(pi, `move ${id}`)).toBe("handled");
+    expect(pi.errors).toEqual(["The organisation's board did not take the task."]);
+    expect(pi.notices.some((one) => one.startsWith("Moved:"))).toBe(false);
+    expect(pi.cards()[file]).toBeDefined();
+    expect(await background(pi, `move ${id}`)).toBe("handled");
+    expect(pi.errors).toHaveLength(2);
+    expect(pi.cards()[file]).toBeDefined();
+  } finally {
+    chmodSync(pi.orgTab, 0o700);
     await pi.close();
   }
 }, 30_000);

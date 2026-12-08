@@ -467,16 +467,19 @@ it("on the organisation's board a row carries its maker's letter, and ▶, the s
   expect(p.called).toEqual(['cron run li {"person":"acct-li"}', 'cron disable li {"person":"acct-li"}', 'cron delete wang {"person":"acct-wang"}']);
 });
 
-it("the maker's mark in English; on one's own board a card's owner names no one", async () => {
+it("the maker's mark in English; a card with an owner is drawn on the organisation's board alone: on one's own, or where the board does not say which it is, its row is left out", async () => {
   const en = page([card("li", { name: "Buy Box check", owner: "acct-li" })], "en", {}, true, { ...ORG, board: "organization" });
   await settle();
   expect(en.row("li").querySelector(".tk-person")?.getAttribute("title")).toBe("Created by 李娜");
-  const own = page([card("li", { owner: "acct-li" })], "zh", {}, true, { ...ORG, board: "own" });
-  await settle();
-  expect(own.row("li").querySelector(".tk-person")).toBeNull();
-  own.key("li", "run")!.click();
-  await settle();
-  expect(own.called).toEqual(["cron run li"]);
+  for (const context of [{ ...ORG, board: "own" }, {}, { person: "acct-wang", people: PEOPLE, organization: { letter: "A" } }]) {
+    const p = page([card("li", { owner: "acct-li" }), card("mine", { name: "评论" })], "zh", {}, true, context);
+    await settle();
+    expect(p.document.getElementById("schedule-li.md")).toBeNull();
+    expect(rows(p.document).map((one) => one[0])).toEqual(["评论"]);
+    p.key("mine", "run")!.click();
+    await settle();
+    expect(p.called).toEqual(["cron run mine"]);
+  }
 });
 
 it("answered, a press draws the row as its card now stands, with no word from the board that its files changed", async () => {
