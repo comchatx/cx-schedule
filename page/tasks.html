@@ -70,6 +70,12 @@
   .tk-switch:disabled { cursor: default; }
   .tk-switch:disabled > i { opacity: 0.45; }
 
+  /* A person of the organisation: main's round account mark, the line's size, their name on hover. */
+  .tk-person { flex: none; display: inline-grid; place-items: center; width: calc(var(--size-small) + var(--space-3)); height: calc(var(--size-small) + var(--space-3)); margin-inline: var(--space-2); border-radius: var(--radius-round); background: var(--ink); color: var(--raised); font-size: var(--size-caption); font-weight: var(--weight-strong); line-height: 1; }
+  /* The move key's mark: the organisation's square, as on its key in the row, in the key's own ink. */
+  .tk-org { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-small); background: currentColor; font-size: var(--size-caption); font-weight: var(--weight-strong); line-height: 1; }
+  .tk-org > span { color: var(--raised); }
+
   /* A question before a delete, across the row under it: words, and the presses at the end (the signed helper card's). */
   .hc-ask { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); }
   .hc-ask > p { flex: 1 1 14rem; margin: 0; font-size: var(--size-small); line-height: var(--leading-small); overflow-wrap: anywhere; }
@@ -110,6 +116,9 @@
       step: { todo: "下次运行", now: "正在运行", done: "已完成", failed: "失败" },
       ran: (t) => `已运行 ${t}`,
       named: (words, name) => `${words}“${name}”`,
+      move: "移到组织看板", moved: "已移到组织看板",
+      // A Chinese name joined without spaces, any other with one each side, as main writes a name into a line.
+      madeBy: (name) => (/^[\u4e00-\u9fff]/.test(name) ? `由${name}创建` : `由 ${name} 创建`),
       run: "立即运行", del: "删除", cancel: "取消",
       delAsk: (name) => `删除“${name}”？其运行记录会一并删除。此操作无法撤销。`, deleted: "已删除定时任务",
       runs: "运行记录", noRuns: "暂无运行记录", more: "显示更多",
@@ -126,6 +135,7 @@
       step: { todo: "Next run", now: "Running now", done: "Done", failed: "Failed" },
       ran: (t) => `Running for ${t}`,
       named: (words, name) => `${words} “${name}”`,
+      move: "Move to organisation board", moved: "Moved to organisation board", madeBy: (name) => `Created by ${name}`,
       run: "Run now", del: "Delete", cancel: "Cancel",
       delAsk: (name) => `Delete “${name}”? Its past runs will be deleted. This can't be undone.`, deleted: "Scheduled task deleted",
       runs: "Runs", noRuns: "No runs yet", more: "Show more",
@@ -174,7 +184,8 @@
     return ({ file, type: "schedule", id: named, agrees: named !== undefined && facts.id === named,
       name: typeof facts.name === "string" ? facts.name : "", schedule: facts.schedule && typeof facts.schedule === "object" ? facts.schedule : {},
       enabled: facts.enabled !== false, next: time(facts.next), last: last?.at === undefined ? undefined : last,
-      runs: (Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at) })).filter((one) => one.at !== undefined) });
+      runs: (Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at) })).filter((one) => one.at !== undefined),
+      owner: typeof facts.owner === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(facts.owner) ? facts.owner : undefined });
   }
   /** A row as its key draws it pressed, while the scheduler's command is out. */
   function pressedAs(one, press) {
@@ -250,6 +261,13 @@
   /** The scheduler's own words for each key (`/cron run|enable|disable <id>`). */
   const VERBS = { run: "run", on: "enable", off: "disable", delete: "delete" };
   /**
+   * A press's command. The move is the package's own (`/cx-background move <id>`), on the presser's pi. Any other is the scheduler's,
+   * on the pi of the person whose conversation holds the task: on the organisation's board its card's `owner`.
+   */
+  const commandOf = (one, press) => (press === "move" ? ["cx-background", `move ${one.id}`] : ["cron", `${VERBS[press]} ${one.id}`, ...(onOrg() && one.owner !== undefined ? [{ person: one.owner }] : [])]);
+  /** Which board the page is on, as the board says (`context.board`). */
+  const onOrg = () => board?.context?.board === "organization";
+  /**
    * A press: the scheduler's command, called once on the seller's pi. Done, the card shows it when the package writes it, and the
    * answer is true; refused, the page says so.
    */
@@ -258,8 +276,8 @@
     calling.set(one.file, press);
     draw();
     try {
-      await board.command("cron", `${VERBS[press]} ${one.id}`);
-      if (press === "delete") gone.add(one.file);
+      await board.command(...commandOf(one, press));
+      if (press === "delete" || press === "move") gone.add(one.file);
       return true;
     } catch (error) {
       if (error?.message === "unavailable") { keyed = false; hush(); }
@@ -320,7 +338,27 @@
   function row(one) {
     const state = standing(one);
     const runs = one.enabled && state !== "running";
-    const keys = !keyed || !one.agrees ? [] : [
+    // On the organisation's board a task carries its maker's mark: whose conversation runs it, whose use it counts as.
+    const maker = !onOrg() || one.owner === undefined ? undefined : board?.context?.people?.find?.((each) => each.person === one.owner);
+    const made = maker !== undefined && h("span", { class: "tk-person", role: "img", "aria-label": w().madeBy(maker.name), title: w().madeBy(maker.name) }, maker.letter);
+    // On one's own board, where the board says the person is a member of an organisation, the move key: the organisation's mark.
+    const org = board?.context?.board === "own" ? board?.context?.organization : undefined;
+    const move = typeof org?.letter === "string" && org.letter !== "" && h("button", { type: "button", class: "hc-mark", "data-act": "move", "aria-label": w().named(w().move, one.name), title: w().move,
+      onclick: () => {
+        // Answered, the row leaves and the keyboard goes on as a delete hands it on: the row after it, else the one before; there its
+        // move key, else its first key; with none left, the empty line. Refused, the row stays and the page says so.
+        const place = [...page.querySelectorAll(".tk-row")].findIndex((each) => each.id === one.file);
+        pressOn(one, "move").then((done) => {
+          if (!done) return;
+          open.delete(one.file); every.delete(one.file);
+          say(w().moved);
+          if (document.activeElement !== document.body && document.activeElement !== null) return;
+          const left = [...page.querySelectorAll(".tk-row")];
+          const next = left[Math.min(place, left.length - 1)];
+          (next?.querySelector('[data-act="move"]') ?? next?.querySelector(".tk-keys [data-act]") ?? page.querySelector(".board-empty"))?.focus({ preventScroll: true });
+        });
+      } }, h("span", { class: "tk-org", "aria-hidden": "true" }, h("span", {}, org.letter)));
+    const keys = !keyed || !one.agrees ? (made ? [made] : []) : [made, move,
       runs ? h("button", { type: "button", class: "hc-mark", "data-act": "run", "aria-label": w().named(w().run, one.name), title: w().run,
         onclick: () => { pressOn(one, "run"); focusOn(one, '[data-act="switch"]'); say(w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
       h("button", { type: "button", class: "tk-switch", role: "switch", "data-act": "switch", "aria-checked": String(one.enabled), "aria-label": one.name,
@@ -332,7 +370,7 @@
         onclick: () => { if (calling.has(one.file)) return; asking.add(one.file); draw(); focusOn(one, '[data-act="keep"]'); } }, icon("M6.5 6.5l11 11", "M17.5 6.5l-11 11")),
     ];
     const keep = () => { asking.delete(one.file); draw(); focusOn(one, '[data-act="delete"]'); };
-    const ask = keys.length > 0 && asking.has(one.file) && h("div", { class: "hc-ask", role: "group", "aria-label": w().delAsk(one.name),
+    const ask = keyed && one.agrees && asking.has(one.file) && h("div", { class: "hc-ask", role: "group", "aria-label": w().delAsk(one.name),
       onkeydown: (event) => { if (event.key === "Escape") { event.preventDefault(); keep(); } } },
       h("p", { dir: "auto" }, w().delAsk(one.name)), h("div", {},
         h("button", { type: "button", "data-act": "keep", onclick: keep }, w().cancel),

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+
+- `/cx-background move <id>` gives a task to the organisation's board: the mirror draws its card there with `owner`, and removes there only its own person's cards.
+- On one's own 后台任务, in an organisation, the move key 「移到组织看板」 before ▶. On the organisation's, each row has its maker's letter 「由{name}创建」, and ▶, the switch and × send `{ person: owner }`.
+
 ## 0.6.0
 
 - A card carries the task's runs, `runs: [{ status, at }]`, from the scheduler's `runHistory` (at most 25): each run's result, each pause and each resume, with when it began.

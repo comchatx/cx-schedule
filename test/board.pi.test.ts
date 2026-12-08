@@ -105,3 +105,43 @@ it("one run, then the same conversation reloaded: the task runs once, and nothin
     await pi.close();
   }
 }, 30_000);
+
+/** The move key's call as it reaches pi, as the board hands any command. */
+async function background(pi: Awaited<ReturnType<typeof box>>, text: string): Promise<string | undefined> {
+  let disposition: string | undefined;
+  await pi.session.prompt(`/cx-background ${text}`, { streamingBehavior: "steer", source: "rpc", preflightResult: (one: string) => { disposition = one; } } as never);
+  return disposition;
+}
+
+it("move gives a task to the organisation: its card leaves the person's own tab for the organisation's, with its owner, and the scheduler still runs it", async () => {
+  const pi = await box([boardCards], (one) => one, true);
+  try {
+    const [file, , id] = await withTask(pi);
+    const calls = pi.faux.state.callCount;
+    expect(await background(pi, `move ${id}`)).toBe("handled");
+    const there = await until(() => pi.orgCards()[file], "the card on the organisation's board");
+    expect(there).toContain('\nowner: "seller"\n');
+    await until(() => (pi.cards()[file] === undefined ? true : undefined), "the card gone from the person's own");
+    expect(pi.notices.at(-1)).toBe(`Moved: ${id}`);
+    // A press from the organisation's board runs on this pi, where the task lives.
+    pi.faux.setResponses([fauxAssistantMessage([fauxText("$19.99.")])]);
+    expect(await call(pi, `run ${id}`)).toBe("handled");
+    await until(() => (pi.orgCards()[file]?.includes('"status":"success"') ? true : undefined), "the run on the organisation's card");
+    expect(pi.faux.state.callCount).toBe(calls + 1);
+    expect(users(pi.session).filter((one) => one.startsWith("/"))).toEqual([]);
+  } finally {
+    await pi.close();
+  }
+}, 30_000);
+
+it("move in no organisation is refused by an error notice, and the card stays", async () => {
+  const pi = await box([boardCards]);
+  try {
+    const [file, , id] = await withTask(pi);
+    expect(await background(pi, `move ${id}`)).toBe("handled");
+    expect(pi.errors).toEqual(["Not a member of an organisation."]);
+    expect(pi.cards()[file]).toBeDefined();
+  } finally {
+    await pi.close();
+  }
+}, 30_000);

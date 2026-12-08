@@ -20,7 +20,7 @@ export async function until<T>(read: () => T | undefined, what: string): Promise
 }
 
 /** pi with the scheduler and the given extensions; `wrap` stands between the scheduler and pi, as a fixture needs. */
-export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], wrap: (pi: ExtensionAPI) => ExtensionAPI = (pi) => pi) {
+export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], wrap: (pi: ExtensionAPI) => ExtensionAPI = (pi) => pi, member = false) {
   const home = scratch();
   const agentDir = join(home, ".pi", "agent");
   const cwd = join(home, "tenant");
@@ -33,7 +33,8 @@ export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], w
   vi.stubEnv("HOME", home);
   vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
   vi.stubEnv("PI_AGENT_HOME", agentDir);
-  vi.stubEnv("CX_PERSON_FACTS", `Their board directory is ${person}/.`);
+  const org = join(cwd, "board", "org-1");
+  vi.stubEnv("CX_PERSON_FACTS", `Their board directory is ${person}/.${member ? `\nThey are a member of an organization, whose board every member sees and changes alike; its directory is ${org}/.` : ""}`);
   const faux = fauxProvider();
   const resourceLoader = new DefaultResourceLoader({ cwd, agentDir, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
     extensionFactories: [(pi: ExtensionAPI) => taskScheduler(wrap(pi)), ...extensions] } as never);
@@ -53,7 +54,9 @@ export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], w
   const tab = join(person, TAB);
   const cards = (): Record<string, string> => { try { return Object.fromEntries(readdirSync(tab).filter((one) => one.endsWith(".md")).map((one) => [one, readFileSync(join(tab, one), "utf8")])); } catch { return {}; } };
   const close = async (): Promise<void> => { await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" } as never); session.dispose(); };
-  return { session, faux, cards, tab, data, notices, errors, close };
+  const orgTab = join(org, TAB);
+  const orgCards = (): Record<string, string> => { try { return Object.fromEntries(readdirSync(orgTab).filter((one) => one.endsWith(".md")).map((one) => [one, readFileSync(join(orgTab, one), "utf8")])); } catch { return {}; } };
+  return { session, faux, cards, orgCards, tab, data, notices, errors, close };
 }
 
 export const users = (session: { messages: readonly { role: string; content?: unknown }[] }): string[] =>
