@@ -25,7 +25,7 @@ it("a task cx makes shows as its card, and the keys' words are the scheduler's o
   const pi = await box([boardCards]);
   try {
     const [file, card, id] = await withTask(pi);
-    expect(card).toMatch(/^---\nkind: "task"\ntype: "schedule"\nid: "[0-9a-f-]{36}"\nname: "Price check"\nschedule: \{"type":"cron","expr":"30 8 \* \* 1-5"\}\nenabled: true\nnext: "[^"]+"\n---\n$/);
+    expect(card).toMatch(/^---\nkind: "task"\ntype: "schedule"\nid: "[0-9a-f-]{36}"\nname: "Price check"\nschedule: \{"type":"cron","expr":"30 8 \* \* 1-5"\}\nenabled: true\nnext: "[^"]+"\nruns: \[\]\n---\n$/);
     const calls = pi.faux.state.callCount;
 
     expect(await call(pi, `disable ${id}`)).toBe("handled");
@@ -40,7 +40,14 @@ it("a task cx makes shows as its card, and the keys' words are the scheduler's o
     expect(await call(pi, `run ${id}`)).toBe("handled");
     await until(() => (pi.cards()[file]?.includes('"status":"success"') ? true : undefined), "the run done");
     expect(users(pi.session).filter((one) => one.startsWith("/cron"))).toEqual([]);
-    expect(pi.notices).toEqual(["Disabled: Price check", "Enabled: Price check", "Triggered: Price check"]);
+    // The card carries what the scheduler recorded of it: the pause, the resume and the run, the oldest first.
+    const runs = /\nruns: (.*)\n/.exec(pi.cards()[file]!)?.[1];
+    expect((JSON.parse(runs!) as { status: string; at: string }[]).map((one) => one.status)).toEqual(["paused", "resumed", "success"]);
+
+    expect(await call(pi, `delete ${id}`)).toBe("handled");
+    await until(() => (pi.cards()[file] === undefined ? true : undefined), "the card removed");
+    expect(users(pi.session).filter((one) => one.startsWith("/cron"))).toEqual([]);
+    expect(pi.notices).toEqual(["Disabled: Price check", "Enabled: Price check", "Triggered: Price check", `Deleted: ${id}`]);
     expect(pi.errors).toEqual([]);
   } finally {
     await pi.close();
@@ -52,8 +59,8 @@ it("a key for a task that is gone is answered by the scheduler's error notice, w
   try {
     await withTask(pi);
     const calls = pi.faux.state.callCount;
-    for (const verb of ["run", "enable", "disable"]) expect(await call(pi, `${verb} no-such-task`)).toBe("handled");
-    expect(pi.errors).toEqual(["Task not found: no-such-task", "Task not found: no-such-task", "Task not found: no-such-task"]);
+    for (const verb of ["run", "enable", "disable", "delete"]) expect(await call(pi, `${verb} no-such-task`)).toBe("handled");
+    expect(pi.errors).toEqual(Array.from({ length: 4 }, () => "Task not found: no-such-task"));
     expect(pi.faux.state.callCount).toBe(calls);
   } finally {
     await pi.close();
