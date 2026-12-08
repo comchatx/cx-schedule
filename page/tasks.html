@@ -233,8 +233,16 @@
   // ---- The rows ----
   const page = document.getElementById("page");
   const cards = new Map();
-  /** The rows whose command is out, each with what was pressed: the row is drawn pressed and takes no other press until pi answers. */
+  /**
+   * The rows whose command is out or answered, each with what was pressed: the row is drawn pressed and takes no other press until pi
+   * answers and, answered, until a read shows its card changed or the board says its files changed. The card read before the press is
+   * never drawn after it: it is what the press changed.
+   */
   const calling = new Map();
+  /** The rows pi answered, each with its card's text as read before the press and the last read begun before the answer. */
+  const answered = new Map();
+  /** Each card's text as last read. */
+  const raws = new Map();
   /** Whether the board lets the page call a command; one that cannot leaves the cards without keys. */
   let keyed = typeof board?.command === "function";
   const said = document.getElementById("said");
@@ -250,29 +258,29 @@
   /** The scheduler's own words for each key (`/cron run|enable|disable <id>`). */
   const VERBS = { run: "run", on: "enable", off: "disable", delete: "delete" };
   /**
-   * A press: the scheduler's command, called once on the seller's pi. Done, the card shows it when the package writes it, and the
-   * answer is true; refused, the page says so.
+   * A press: the scheduler's command, called once on the seller's pi. Done, the row stays pressed until its card shows the change, and
+   * the answer is true; refused, the row comes back and the page says so.
    */
   async function pressOn(one, press) {
     if (calling.has(one.file) || !keyed) return false;
     calling.set(one.file, press);
+    const before = raws.get(one.file);
     draw();
-    let done = false;
     try {
       await board.command("cron", `${VERBS[press]} ${one.id}`);
-      if (press === "delete") gone.add(one.file);
-      done = true;
     } catch (error) {
       if (error?.message === "unavailable") { keyed = false; hush(); }
       else say(w().notDone);
-    } finally {
       calling.delete(one.file);
       draw();
+      return false;
     }
-    // The scheduler has written its file by the time pi answers, and the package its card a moment after. The board tells a page of a
-    // change only while cx is at work or a page has just written, so the tab is read again here: a row is drawn as its card now stands.
-    if (done) void read();
-    return done;
+    if (press === "delete") gone.add(one.file);
+    answered.set(one.file, { before, after: reads });
+    draw();
+    // The board tells a page of a change only while cx is at work or a page has just written: the tab is read here once.
+    void read();
+    return true;
   }
 
   /** The helper card's step marks, and a cross in a filled round for a failure. */
@@ -393,25 +401,30 @@
   // ---- Reading the tab: every card file of this package's, again when the board says its files changed ----
   /** The newest read begun: an older read answered after it is not drawn, so the rows are never older than the last change told. */
   let reads = 0;
-  async function read() {
+  /** A read; `told`, one the board's word that its files changed asked for: begun after a row's answer, it lets that row go to its card. */
+  async function read(told = false) {
     const mine = ++reads;
     let listed;
     try { listed = await board.list(); } catch { return; }
     const ours = listed.filter((one) => one.file.startsWith("schedule-") && one.file.endsWith(".md"));
     for (const file of gone) if (!ours.some((one) => one.file === file)) gone.delete(file);
-    const now = new Map();
+    const now = new Map(), texts = new Map();
     await Promise.all(ours.map(async (one) => {
       let raw;
       try { raw = await board.read(one.file); } catch { raw = undefined; }
       const card = raw === undefined ? cards.get(one.file) : readCard(one.file, raw);
       if (card !== undefined) now.set(one.file, card);
+      texts.set(one.file, raw ?? raws.get(one.file));
     }));
     if (mine !== reads) return;
     cards.clear();
     for (const [file, card] of now) cards.set(file, card);
+    raws.clear();
+    for (const [file, raw] of texts) raws.set(file, raw);
+    for (const [file, { before, after }] of answered) if (mine > after && (told || raws.get(file) !== before)) { answered.delete(file); calling.delete(file); }
     draw();
   }
-  board.on("files", read);
+  board.on("files", () => read(true));
   board.on("context", () => { root.lang = zh() ? "zh" : "en"; document.title = w().page; draw(); });
   document.title = w().page;
   read();

@@ -2,7 +2,7 @@
 
 ## 0.6.1
 
-- A press answered while cx is idle no longer draws its row back as it stood before the press, the switch on again after a task was switched off: the page reads the tab again once pi answers.
+- A press answered no longer draws its row as it stood before the press, the switch on again after a task was switched off: the row stays as pressed, its keys still, until a read after the answer shows its card changed or the board says its files changed. The page reads the tab once at the answer.
 
 ## 0.6.0
 
