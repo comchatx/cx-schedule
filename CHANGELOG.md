@@ -2,7 +2,7 @@
 
 ## 0.6.1
 
-- A press answered no longer draws its row as it stood before the press, the switch on again after a task was switched off: the row stays as pressed, its keys still, until a read after the answer shows its card changed or the board says its files changed. The page reads the tab once at the answer.
+- A press answered no longer draws its row as it stood before the press, the switch on again after a task was switched off. After the scheduler's command, the page calls the package's new `/cx-background sync`, which writes the tab's cards and answers once they stand; the page then reads the tab once and draws it, the row's keys live.
 
 ## 0.6.0
 

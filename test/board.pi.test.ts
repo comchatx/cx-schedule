@@ -105,3 +105,33 @@ it("one run, then the same conversation reloaded: the task runs once, and nothin
     await pi.close();
   }
 }, 30_000);
+
+/** `/cx-background <text>` as the board calls it, answered as pi answers a prompt. */
+async function background(pi: Awaited<ReturnType<typeof box>>, text: string): Promise<string | undefined> {
+  let disposition: string | undefined;
+  await pi.session.prompt(`/cx-background ${text}`, { streamingBehavior: "steer", source: "rpc", preflightResult: (one: string) => { disposition = one; } } as never);
+  return disposition;
+}
+
+it("sync answers once the cards stand as the scheduler's file does: read at its answer, the card is the press's, a press that changed nothing as well", async () => {
+  const pi = await box([boardCards]);
+  try {
+    const [file, , id] = await withTask(pi);
+    expect(await call(pi, `disable ${id}`)).toBe("handled");
+    expect(await background(pi, "sync")).toBe("handled");
+    // Read at once, with no wait for the watch: the card is already off.
+    expect(pi.cards()[file]).toContain("enabled: false");
+    const off = pi.cards()[file];
+    // The scheduler answers a second disable without changing its file; sync answers all the same, the card as it was.
+    expect(await call(pi, `disable ${id}`)).toBe("handled");
+    expect(await background(pi, "sync")).toBe("handled");
+    expect(pi.cards()[file]).toBe(off);
+    expect(await call(pi, `delete ${id}`)).toBe("handled");
+    expect(await background(pi, "sync")).toBe("handled");
+    expect(pi.cards()[file]).toBeUndefined();
+    expect(await background(pi, "nothing")).toBe("handled");
+    expect(pi.errors).toEqual(["Usage: /cx-background sync"]);
+  } finally {
+    await pi.close();
+  }
+}, 30_000);

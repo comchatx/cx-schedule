@@ -141,7 +141,7 @@ function hooked(box: ReturnType<typeof tree>, sent: string[] = []) {
   vi.stubEnv("CX_PERSON_FACTS", `Their board directory is ${box.person}/.`);
   const hooks = new Map<string, (event: unknown, ctx: unknown) => void>();
   const send = async (text: string): Promise<void> => { sent.push(text); };
-  boardCards({ sendUserMessage: send, sendMessage: send, on: (name: string, hook: (event: unknown, ctx: unknown) => void) => hooks.set(name, hook) } as never);
+  boardCards({ sendUserMessage: send, sendMessage: send, on: (name: string, hook: (event: unknown, ctx: unknown) => void) => hooks.set(name, hook), registerCommand: () => undefined } as never);
   return {
     start: (sessionId = "conversation-a") => hooks.get("session_start")!({}, { cwd: box.root, sessionManager: { getSessionId: () => sessionId } }),
     stop: () => hooks.get("session_shutdown")!({}, {}),
@@ -173,7 +173,7 @@ it("at session start replaces the tab's cards by this conversation's, follows th
 it("does nothing in a helper's process", () => {
   vi.stubEnv("PI_SUBAGENT_CHILD", "1");
   const on = vi.fn();
-  boardCards({ on } as never);
+  boardCards({ on, registerCommand: () => undefined } as never);
   expect(on).not.toHaveBeenCalled();
 });
 

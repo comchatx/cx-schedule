@@ -233,16 +233,13 @@
   // ---- The rows ----
   const page = document.getElementById("page");
   const cards = new Map();
-  /**
-   * The rows whose command is out or answered, each with what was pressed: the row is drawn pressed and takes no other press until pi
-   * answers and, answered, until a read shows its card changed or the board says its files changed. The card read before the press is
-   * never drawn after it: it is what the press changed.
-   */
+  /** The rows whose commands are out, each with what was pressed: the row is drawn pressed and takes no other press until they answer. */
   const calling = new Map();
-  /** The rows pi answered, each with its card's text as read before the press and the last read begun before the answer. */
+  /**
+   * The rows whose press pi answered, each with the last read begun before the package said its cards were written: the first read begun
+   * after it draws the row as it reads it, and never as the card read before the press.
+   */
   const answered = new Map();
-  /** Each card's text as last read. */
-  const raws = new Map();
   /** Whether the board lets the page call a command; one that cannot leaves the cards without keys. */
   let keyed = typeof board?.command === "function";
   const said = document.getElementById("said");
@@ -257,30 +254,33 @@
 
   /** The scheduler's own words for each key (`/cron run|enable|disable <id>`). */
   const VERBS = { run: "run", on: "enable", off: "disable", delete: "delete" };
+  /** The package's own command: `sync` writes the tab's cards as the scheduler's file stands, and answers once they do. */
+  const COMMAND = "cx-background";
+  const refused = (error) => { if (error?.message === "unavailable") { keyed = false; hush(); } else say(w().notDone); };
   /**
-   * A press: the scheduler's command, called once on the seller's pi. Done, the row stays pressed until its card shows the change, and
-   * the answer is true; refused, the row comes back and the page says so.
+   * A press: the scheduler's command, called once on the seller's pi, then the package's `/cx-background sync`, which answers once the
+   * tab's cards stand as the scheduler's file does. The row is drawn pressed while the two are out; then the tab is read once and the row
+   * drawn as that read says. The answer is true where both were done; a refused scheduler command brings the row back as it was, and a
+   * refused sync is said, the row drawn as the read finds it.
    */
   async function pressOn(one, press) {
     if (calling.has(one.file) || !keyed) return false;
     calling.set(one.file, press);
-    const before = raws.get(one.file);
     draw();
     try {
       await board.command("cron", `${VERBS[press]} ${one.id}`);
     } catch (error) {
-      if (error?.message === "unavailable") { keyed = false; hush(); }
-      else say(w().notDone);
+      refused(error);
       calling.delete(one.file);
       draw();
       return false;
     }
     if (press === "delete") gone.add(one.file);
-    answered.set(one.file, { before, after: reads });
-    draw();
-    // The board tells a page of a change only while cx is at work or a page has just written: the tab is read here once.
-    void read();
-    return true;
+    let synced = true;
+    try { await board.command(COMMAND, "sync"); } catch (error) { synced = false; refused(error); }
+    answered.set(one.file, reads);
+    await read();
+    return synced;
   }
 
   /** The helper card's step marks, and a cross in a filled round for a failure. */
@@ -401,30 +401,38 @@
   // ---- Reading the tab: every card file of this package's, again when the board says its files changed ----
   /** The newest read begun: an older read answered after it is not drawn, so the rows are never older than the last change told. */
   let reads = 0;
-  /** A read; `told`, one the board's word that its files changed asked for: begun after a row's answer, it lets that row go to its card. */
-  async function read(told = false) {
+  async function read() {
     const mine = ++reads;
+    // The rows this read is the first after their press's answer: drawn as it finds them, never from the card read before the press.
+    const settles = () => [...answered].filter(([, before]) => mine > before).map(([file]) => file);
+    const settle = (files) => { for (const file of files) { answered.delete(file); calling.delete(file); } };
     let listed;
-    try { listed = await board.list(); } catch { return; }
+    try { listed = await board.list(); } catch {
+      if (mine !== reads) return;
+      const files = settles();
+      for (const file of files) cards.delete(file);
+      settle(files);
+      if (files.length > 0) draw();
+      return;
+    }
     const ours = listed.filter((one) => one.file.startsWith("schedule-") && one.file.endsWith(".md"));
     for (const file of gone) if (!ours.some((one) => one.file === file)) gone.delete(file);
-    const now = new Map(), texts = new Map();
+    const pressed = new Set(settles());
+    const now = new Map();
     await Promise.all(ours.map(async (one) => {
       let raw;
       try { raw = await board.read(one.file); } catch { raw = undefined; }
-      const card = raw === undefined ? cards.get(one.file) : readCard(one.file, raw);
+      // A card not read keeps its last read, except a pressed row's: that is the card before the press.
+      const card = raw === undefined ? (pressed.has(one.file) ? undefined : cards.get(one.file)) : readCard(one.file, raw);
       if (card !== undefined) now.set(one.file, card);
-      texts.set(one.file, raw ?? raws.get(one.file));
     }));
     if (mine !== reads) return;
     cards.clear();
     for (const [file, card] of now) cards.set(file, card);
-    raws.clear();
-    for (const [file, raw] of texts) raws.set(file, raw);
-    for (const [file, { before, after }] of answered) if (mine > after && (told || raws.get(file) !== before)) { answered.delete(file); calling.delete(file); }
+    settle(settles());
     draw();
   }
-  board.on("files", () => read(true));
+  board.on("files", read);
   board.on("context", () => { root.lang = zh() ? "zh" : "en"; document.title = w().page; draw(); });
   document.title = w().page;
   read();
