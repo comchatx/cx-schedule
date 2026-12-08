@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- A press answered while cx is idle no longer draws its row back as it stood before the press, the switch on again after a task was switched off: the page reads the tab again once pi answers.
+
 ## 0.6.0
 
 - A card carries the task's runs, `runs: [{ status, at }]`, from the scheduler's `runHistory` (at most 25): each run's result, each pause and each resume, with when it began.

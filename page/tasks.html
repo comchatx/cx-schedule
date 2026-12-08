@@ -257,18 +257,22 @@
     if (calling.has(one.file) || !keyed) return false;
     calling.set(one.file, press);
     draw();
+    let done = false;
     try {
       await board.command("cron", `${VERBS[press]} ${one.id}`);
       if (press === "delete") gone.add(one.file);
-      return true;
+      done = true;
     } catch (error) {
       if (error?.message === "unavailable") { keyed = false; hush(); }
       else say(w().notDone);
-      return false;
     } finally {
       calling.delete(one.file);
       draw();
     }
+    // The scheduler has written its file by the time pi answers, and the package its card a moment after. The board tells a page of a
+    // change only while cx is at work or a page has just written, so the tab is read again here: a row is drawn as its card now stands.
+    if (done) void read();
+    return done;
   }
 
   /** The helper card's step marks, and a cross in a filled round for a failure. */

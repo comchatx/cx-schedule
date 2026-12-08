@@ -397,3 +397,20 @@ it("a task that is off has no ▶, its × and its runs still there", async () =>
   expect(p.row("off").querySelector(".tk-slot")).not.toBeNull();
   expect([...p.row("off").querySelectorAll(".tk-keys [data-act]")].map((one) => one.getAttribute("data-act"))).toEqual(["switch", "delete"]);
 });
+
+it("answered, a press draws the row as its card now stands, with no word from the board that its files changed", async () => {
+  const p = page([card("one", { name: "每分钟回复 OK", schedule: { type: "interval", expr: "1m" }, next: at(3, 10, 1) })]);
+  await settle();
+  const out = held(p);
+  p.key("one", "switch")!.click();
+  await settle();
+  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
+  // The package writes the card off while pi's answer is on its way; the board says nothing of it, as when cx is not at work.
+  const { next: _next, ...off } = card("one", { name: "每分钟回复 OK", schedule: { type: "interval", expr: "1m" }, enabled: false });
+  p.store.set(off.file, { text: cardText(off), modified: 2000 });
+  out[0]!.resolve("handled");
+  await settle();
+  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
+  expect(p.key("one", "run")).toBeNull();
+  expect(p.row("one").querySelector(".tk-end")).toBeNull();
+});
