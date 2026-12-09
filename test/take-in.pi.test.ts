@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { boardCards, OLD_TAB } from "../extensions/board-cards.js";
 import { box, until } from "./box.js";
 
-it("on pi, takes in the old tab of the person and of the organisation at the reload after an update: the mirror re-syncs, the seller's file stays", async () => {
+it("on pi, takes in the old tab of the person and of the organisation at the reload after an update: the mirror re-syncs, cx-background's rows and the seller's file stay", async () => {
   const pi = await box([boardCards], (one) => one, true);
   try {
     pi.faux.setResponses([
@@ -21,13 +21,15 @@ it("on pi, takes in the old tab of the person and of the organisation at the rel
     writeFileSync(join(person, OLD_TAB, file), card);
     writeFileSync(join(person, OLD_TAB, "schedule-0f0e0d0c-0000-4000-8000-000000000000.md"), "---\nkind: \"task\"\nname: \"Gone\"\n---\n");
     writeFileSync(join(person, OLD_TAB, "notes.md"), "Mine.");
+    // A row of cx-background's, which writes in the same tab: not the mirror's, so taken in as it is.
+    writeFileSync(join(person, OLD_TAB, "command-4242-bg1-1765185300000.md"), "---\nkind: \"command\"\n---\n");
     mkdirSync(join(org, OLD_TAB), { recursive: true });
     writeFileSync(join(org, OLD_TAB, "schedule-1a1b1c1d-0000-4000-8000-000000000000.md"), "---\nkind: \"task\"\nname: \"Theirs\"\nowner: \"acct-other\"\n---\n");
 
     await pi.session.reload();
 
     expect([existsSync(join(person, OLD_TAB)), existsSync(join(org, OLD_TAB))]).toEqual([false, false]);
-    expect(readdirSync(pi.tab).filter((one) => !one.startsWith(".")).sort()).toEqual([file, "notes.md"].sort());
+    expect(readdirSync(pi.tab).filter((one) => !one.startsWith(".")).sort()).toEqual([file, "command-4242-bg1-1765185300000.md", "notes.md"].sort());
     expect([pi.cards()[file], readFileSync(join(pi.tab, "notes.md"), "utf8")]).toEqual([card, "Mine."]);
     expect(Object.keys(pi.orgCards())).toEqual(["schedule-1a1b1c1d-0000-4000-8000-000000000000.md"]);
   } finally {
