@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0
+
+- The tab's folder is `background-tasks`, a plain name in no interface language, in place of `后台任务`: on the person's board and the organisation's, and in the tab's address. The seller still reads it as 后台任务 / Background tasks.
+- At each session start, before the cards are written, the person's old tab and the organisation's are taken into the new one. Each file is linked in under its own name before it leaves the old folder, keeping its name, its time and its bytes; a name the tab holds already is not written over, and other bytes come in as `-2`. The cards are then written as the task file stands, so a card of a task that is gone, or one that came in under a second name, is removed as before; a file of the seller's stays. An old folder left empty is removed, and nothing records that the step ran.
+
 ## 0.8.0
 
 - 后台任务 lists a helper's schedule, pi-subagents' own, beside the conversation's tasks: each `sessionOnly` schedule this conversation made, read from `.pi/subagents/schedules/<id>/` (`schedule.json`, `history.json`) into a card `helper-schedule-<id>.md` with a task's facts. A schedule of the whole project, or another conversation's, is not listed.
