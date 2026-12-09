@@ -30,7 +30,7 @@ it("takes a folder in with each file's name, time and bytes, writes over nothing
   const read = (name: string): string => readFileSync(join(root, "new", name), "utf8");
   expect([names(join(root, "new")), existsSync(join(root, "old"))]).toEqual([["a-2.md", "a.md", "b.md", "same.md"], false]);
   expect([read("a.md"), read("a-2.md"), read("b.md"), statSync(join(root, "new", "a-2.md")).mtimeMs]).toEqual(["theirs", "mine", "B", at]);
-  expect(takeIn(join(root, "old"), join(root, "new"))).toBe(0);
+  expect(takeIn(join(root, "old"), join(root, "new")).size).toBe(0);
 });
 
 it("takes in the person's old tab and the organisation's, and leaves a board without one as it was", () => {
