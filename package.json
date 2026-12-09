@@ -38,7 +38,10 @@
     "order": 30,
     "builds": [
       "@amaster.ai/pi-task-scheduler",
-      "pi-subagents"
+      {
+        "on": "@comchatx/cx-subagents",
+        "need": "optional"
+      }
     ],
     "settings": {
       "pi-scheduler": {

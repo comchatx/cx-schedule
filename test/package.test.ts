@@ -41,8 +41,8 @@ it("is @comchatx/cx-schedule, and its skill says how it installs, that it needs 
 });
 
 it("names the scheduler as required for the Plugins page and carries no copy of it, needing only its settings reader, pinned to the scheduler's", () => {
-  // pi-subagents too: the page lists the helpers' schedules it keeps, and their keys call it.
-  expect(manifest()["comchatx"]["builds"]).toEqual([SCHEDULER, "pi-subagents"]);
+  // The helpers plugin, which brings pi-subagents, as optional: the tasks work without it; with it the page lists its schedules too.
+  expect(manifest()["comchatx"]["builds"]).toEqual([SCHEDULER, { on: "@comchatx/cx-subagents", need: "optional" }]);
   const scheduler = JSON.parse(readFileSync(join(ROOT, "node_modules", SCHEDULER, "package.json"), "utf8")) as { version: string; dependencies: Record<string, string> };
   expect(manifest()["devDependencies"][SCHEDULER]).toBe(scheduler.version);
   expect(manifest()["dependencies"]).toEqual({ "@amaster.ai/pi-shared": scheduler.dependencies["@amaster.ai/pi-shared"] });
