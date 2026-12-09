@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-schedule",
-  "version": "0.7.0",
+  "version": "0.9.0",
   "description": "Lets cx do things for you at the times you set.",
   "license": "MIT",
   "author": "ComChatX",
@@ -45,7 +45,7 @@
       }
     },
     "board": {
-      "tab": "后台任务",
+      "tab": "background-tasks",
       "page": "page/tasks.html",
       "name": {
         "zh": "后台任务",
