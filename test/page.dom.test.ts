@@ -637,3 +637,103 @@ it("a maker with no display name is named by the mark's letter, in both language
     expect(blank.getAttribute("aria-label")).toBe(locale === "zh" ? "由 B 创建" : "Created by B");
   }
 });
+
+/** A helper's schedule's card, pi-subagents' own, as the mirror writes it. */
+const helperCard = (id: string, more: Partial<Card> = {}): Card => {
+  const one: Card = { file: `helper-schedule-${id}.md`, id, name: id, schedule: { type: "calendar", expr: "every day at 09:00 Asia/Shanghai", every: "day", at: "09:00", timezone: "Asia/Shanghai" },
+    enabled: true, next: at(4, 9), runs: [], ...more };
+  // Paused, pi-subagents' schedule has no next run on its card.
+  if (one.enabled) return one;
+  const { next: _next, ...off } = one;
+  return off;
+};
+const week = (on: string[], hhmm = "09:00"): Card["schedule"] => ({ type: "calendar", expr: `every week (${on.join(", ")}) at ${hhmm} Asia/Shanghai`, every: "week", at: hhmm, on, timezone: "Asia/Shanghai" });
+const helperRow = (p: ReturnType<typeof page>, id: string) => p.document.getElementById(`helper-schedule-${id}.md`)!;
+
+it("a helper's schedule is a row of the one list, with a task's facts and keys: its time in the page's words, its last run and its next", async () => {
+  const forms = [
+    helperCard("day", { name: "Buy Box 检查", last: { status: "success", at: at(3, 9) }, runs: [{ status: "success", at: at(3, 9) }] }),
+    helperCard("weekdays", { name: "工作日", schedule: week(["mon", "tue", "wed", "thu", "fri"]), next: at(4, 9, 1) }),
+    helperCard("monday", { name: "每周", schedule: week(["mon"], "08:30"), next: at(7, 8, 30) }),
+    helperCard("all", { name: "七天", schedule: week(["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "07:00"), next: at(4, 7) }),
+    helperCard("hourly", { name: "每小时", schedule: { type: "interval", expr: "1h" }, next: at(3, 11) }),
+    helperCard("every3h", { name: "三小时", schedule: { type: "interval", expr: "3h" }, next: at(3, 12), last: { status: "error", at: at(3, 9) } }),
+    helperCard("running", { name: "正在查", schedule: { type: "interval", expr: "2h" }, next: at(3, 12, 30), last: { status: "running", at: at(3, 9, 59) } }),
+    helperCard("once", { name: "一次", schedule: { type: "once", expr: "+30m" }, next: at(3, 10, 30) }),
+    helperCard("minutes", { name: "分钟", schedule: { type: "interval", expr: "30m" }, next: at(3, 10, 20) }),
+    helperCard("days", { name: "两天", schedule: { type: "interval", expr: "2d" }, next: at(5, 9, 2) }),
+    helperCard("twodays", { name: "两日", schedule: week(["mon", "wed"]), next: at(7, 9, 1) }),
+    helperCard("off", { name: "关了", enabled: false }),
+  ];
+  const p = page([card("task", { name: "任务", next: at(4, 8, 59) }), ...forms]);
+  await settle();
+  expect(p.document.querySelector(".tk-head")?.textContent).toBe("定时任务13");
+  expect(rows(p.document)).toEqual([
+    ["分钟", "waiting", ["30m", "10:20"], ["todo"], true, "true", false],
+    ["一次", "waiting", ["不重复", "10:30"], ["todo"], true, "true", false],
+    ["每小时", "waiting", ["每小时", "11:00"], ["todo"], true, "true", false],
+    ["三小时", "failed", ["每 3 小时", "09:00", "12:00"], ["failed", "todo"], true, "true", false],
+    // Its run under way: the ring and no ▶, as a task's.
+    ["正在查", "running", ["每 2 小时", "09:59", "12:30"], ["now", "todo"], false, "true", false],
+    ["七天", "waiting", ["每天 07:00", "明天 07:00"], ["todo"], true, "true", false],
+    ["任务", "waiting", ["工作日 08:30", "明天 08:59"], ["todo"], true, "true", false],
+    ["Buy Box 检查", "waiting", ["每天 09:00", "09:00", "明天 09:00"], ["done", "todo"], true, "true", false],
+    ["工作日", "waiting", ["工作日 09:00", "明天 09:01"], ["todo"], true, "true", false],
+    ["两天", "waiting", ["2d", "12月5日 周六 09:02"], ["todo"], true, "true", false],
+    ["每周", "waiting", ["每周一 08:30", "12月7日 周一 08:30"], ["todo"], true, "true", false],
+    ["两日", "waiting", ["every week (mon, wed) at 09:00 Asia/Shanghai", "12月7日 周一 09:01"], ["todo"], true, "true", false],
+    ["关了", "off", ["每天 09:00"], [], false, "false", false],
+  ]);
+  // A form the page has no words for is as stored, in the face for code, as a task's is.
+  for (const id of ["minutes", "days", "twodays"]) expect(helperRow(p, id).querySelector(".tk-every > code")).not.toBeNull();
+  // Each helper's row is marked for the sheet's mark of who runs it, not yet drawn; a task cx runs is not.
+  expect([...p.document.querySelectorAll(".tk-row")].filter((one) => one.getAttribute("data-by") === "helper")).toHaveLength(12);
+  expect(p.row("task").hasAttribute("data-by")).toBe(false);
+  expect([...helperRow(p, "day").querySelector(".tk-keys")!.children].map((one) => one.getAttribute("data-act"))).toEqual(["run", "switch", "delete"]);
+});
+
+it("a helper's schedule in English: the same forms in the page's English words", async () => {
+  const p = page([
+    helperCard("day", { name: "Buy Box check" }),
+    helperCard("weekdays", { name: "Weekdays", schedule: week(["mon", "tue", "wed", "thu", "fri"]), next: at(4, 9, 1) }),
+    helperCard("friday", { name: "Friday", schedule: week(["fri"], "17:00"), next: at(4, 17) }),
+    helperCard("every2h", { name: "Two hours", schedule: { type: "interval", expr: "2h" }, next: at(3, 12) }),
+  ], "en");
+  await settle();
+  expect(rows(p.document).map((one) => one[2])).toEqual([
+    ["Every 2 hours", "12:00"], ["Daily at 09:00", "Tomorrow, 09:00"], ["Weekdays at 09:00", "Tomorrow, 09:01"], ["Every Friday at 17:00", "Tomorrow, 17:00"],
+  ]);
+});
+
+it("a helper's keys call pi-subagents' own manage through /cx-background helper: run, pause, resume and delete with its id, then the sync; it has no move key", async () => {
+  const p = page([helperCard("buy-box.check", { name: "Buy Box 检查" })], "zh", {}, true, { board: "own", organization: { letter: "A" } });
+  await settle();
+  const row = () => helperRow(p, "buy-box.check");
+  const press = (act: string) => (row().querySelector(`[data-act="${act}"]`) as unknown as { click(): void }).click();
+  expect(row().querySelector('[data-act="move"]')).toBeNull();
+  press("run");
+  await settle();
+  press("switch");
+  await settle();
+  await p.change(helperCard("buy-box.check", { name: "Buy Box 检查", enabled: false }));
+  press("switch");
+  await settle();
+  press("delete");
+  await settle();
+  press("delete-yes");
+  await settle();
+  expect(p.called).toEqual(["cx-background helper run buy-box.check", "cx-background helper pause buy-box.check", "cx-background helper resume buy-box.check", "cx-background helper delete buy-box.check"]);
+  expect(p.synced).toEqual(["sync", "sync", "sync", "sync"]);
+  expect(await p.said()).toBe("已删除定时任务");
+});
+
+it("a helper's key pi-subagents refuses keeps the row as its card stands and says main's line, as a task's refusal does", async () => {
+  const p = page([helperCard("check", { name: "Buy Box 检查" })]);
+  await settle();
+  p.answer.next = () => Promise.reject(new Error("command_error: Schedule 'check' not found."));
+  (helperRow(p, "check").querySelector('[data-act="switch"]') as unknown as { click(): void }).click();
+  await settle();
+  expect(await p.said()).toBe("没有成功，请重试。");
+  expect(helperRow(p, "check").querySelector('[data-act="switch"]')!.getAttribute("aria-checked")).toBe("true");
+  expect(p.synced).toEqual([]);
+});

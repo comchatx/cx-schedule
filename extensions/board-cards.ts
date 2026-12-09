@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { isProjectTrusted, loadPiSettings, resolveHome } from "@amaster.ai/pi-shared/settings";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -16,6 +16,10 @@ export const COMMAND = "cx-background";
 export const SETTINGS_KEY = "pi-scheduler";
 /** A card of this package's in the tab; the tab's other files are not this package's. */
 const PREFIX = "schedule-";
+/** A card of a helper's schedule, pi-subagents' own, in the same tab under a name of its own. */
+const HELPER = "helper-schedule-";
+/** pi-subagents' own form of a schedule's id. */
+const SCHEDULE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const PERSON = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 /** One task as the scheduler keeps it (`@amaster.ai/pi-task-scheduler`, `ScheduledTask`), what the card reads of it. */
@@ -30,7 +34,8 @@ export type Card = {
   readonly file: string;
   readonly id: string;
   readonly name: string;
-  readonly schedule: { readonly type: string; readonly expr: string };
+  /** As stored: a task's type and expression; a helper's schedule's kind and its `every` or `at`, a calendar's day, time and zone too. */
+  readonly schedule: { readonly type: string; readonly expr: string; readonly every?: string; readonly at?: string; readonly on?: readonly string[]; readonly timezone?: string };
   readonly enabled: boolean;
   readonly next?: string;
   readonly last?: { readonly status: "running" | "success" | "error"; readonly at: string };
@@ -118,6 +123,66 @@ export function cardOf(task: Stored): Card | undefined {
   };
 }
 
+/** pi-subagents' schedules of the tree, where it keeps them with no `scheduledRuns.storeRoot` set: `.pi/subagents/schedules/<id>/`. */
+export const schedulesDir = (cwd: string): string => join(cwd, ".pi", "subagents", "schedules");
+/** One schedule as pi-subagents keeps it (`schedule.json`), what the card reads of it. */
+export type HelperSchedule = {
+  readonly id?: unknown; readonly name?: unknown; readonly trigger?: unknown; readonly paused?: unknown;
+  readonly sessionOnly?: unknown; readonly ownerSessionFile?: unknown;
+};
+/** One of its runs as pi-subagents keeps them (`history.json`, the newest first). */
+export type HelperRun = { readonly state?: unknown; readonly plannedAt?: unknown; readonly startedAt?: unknown };
+/** The runs the card carries, by pi-subagents' state: a skipped or a missed time is not a run and is left out. */
+const RAN: Readonly<Record<string, "running" | "success" | "error">> = { running: "running", completed: "success", failed_run: "error", failed_launch: "error" };
+const record = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+function triggerOf(trigger: unknown): Card["schedule"] {
+  if (!record(trigger)) return { type: "", expr: "" };
+  const words = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+  if (trigger["kind"] === "interval") return { type: "interval", expr: words(trigger["every"]) };
+  if (trigger["kind"] === "once") return { type: "once", expr: words(trigger["at"]) };
+  if (trigger["kind"] !== "calendar") return { type: "", expr: "" };
+  const on = Array.isArray(trigger["on"]) ? trigger["on"].filter((one): one is string => typeof one === "string") : undefined;
+  const every = words(trigger["every"]), at = words(trigger["at"]), timezone = words(trigger["timezone"]);
+  // The expression is pi-subagents' own label for a calendar (`triggerLabel`).
+  return { type: "calendar", expr: `every ${every}${on === undefined ? "" : ` (${on.join(", ")})`} at ${at} ${timezone}`, every, at, ...(on === undefined ? {} : { on }), timezone };
+}
+
+/** A helper's schedule's card, or none where its id is not pi-subagents' form. Its runs: the 25 newest, the oldest first, as a task's. */
+export function helperCardOf(schedule: HelperSchedule, history: readonly HelperRun[]): Card | undefined {
+  if (!record(schedule) || typeof schedule.id !== "string" || !SCHEDULE_ID.test(schedule.id)) return undefined;
+  const runs = history.flatMap((one) => {
+    const status = record(one) && typeof one.state === "string" ? RAN[one.state] : undefined;
+    const at = record(one) ? when(one.startedAt) ?? when(one.plannedAt) : undefined;
+    return status === undefined || at === undefined ? [] : [{ status, at }];
+  }).slice(0, 25).reverse();
+  const enabled = schedule.paused !== true;
+  const next = enabled && record(schedule.trigger) ? when(schedule.trigger["nextRunAt"]) : undefined;
+  const last = runs.at(-1);
+  return {
+    file: `${HELPER}${schedule.id}.md`, id: schedule.id, name: text(schedule.name)?.trim() ?? schedule.id, schedule: triggerOf(schedule.trigger),
+    enabled, ...(next === undefined ? {} : { next }), ...(last === undefined ? {} : { last }), runs,
+  };
+}
+
+const readJson = (file: string): unknown => { try { return JSON.parse(readFileSync(file, "utf8")) as unknown; } catch { return undefined; } };
+
+/**
+ * The cards of the helpers' schedules this conversation made: pi-subagents' `sessionOnly` schedules whose owner is this conversation's
+ * session file. A schedule of the whole project, or another conversation's, is not listed.
+ */
+export function helperCards(root: string, sessionFile: string): Card[] {
+  let ids: string[];
+  try { ids = readdirSync(root, { withFileTypes: true }).filter((one) => one.isDirectory() && SCHEDULE_ID.test(one.name)).map((one) => one.name); } catch { return []; }
+  const mine = resolve(sessionFile);
+  return ids.flatMap((id) => {
+    const schedule = readJson(join(root, id, "schedule.json"));
+    if (!record(schedule) || schedule["sessionOnly"] !== true || typeof schedule["ownerSessionFile"] !== "string" || resolve(schedule["ownerSessionFile"]) !== mine) return [];
+    const history = readJson(join(root, id, "history.json"));
+    return helperCardOf(schedule, record(history) && Array.isArray(history["runs"]) ? history["runs"] : []) ?? [];
+  });
+}
+
 /** The card's file: its facts in its front matter, one a line, each as JSON. */
 export function cardText(card: Card): string {
   const facts: [string, unknown][] = [["kind", "task"], ["type", "schedule"], ["id", card.id], ["name", card.name], ["schedule", card.schedule], ["enabled", card.enabled]];
@@ -153,7 +218,7 @@ const ownerOf = (body: string): string | undefined => {
 function keep(dir: string, wanted: ReadonlyMap<string, string>, mine: (body: string) => boolean): void {
   mkdirSync(dir, { recursive: true });
   for (const file of readdirSync(dir)) {
-    if (!file.startsWith(PREFIX) || !file.endsWith(".md") || wanted.has(file)) continue;
+    if (!(file.startsWith(PREFIX) || file.startsWith(HELPER)) || !file.endsWith(".md") || wanted.has(file)) continue;
     let body: string;
     try { body = readFileSync(join(dir, file), "utf8"); } catch { continue; }
     if (mine(body)) rmSync(join(dir, file), { force: true });
@@ -170,14 +235,16 @@ function keep(dir: string, wanted: ReadonlyMap<string, string>, mine: (body: str
  * organisation's 后台任务 with `owner`, the person's board id; every other task on the person's own. The organisation's tab is written
  * first: where it cannot be, the person's own is left as it was, so a moved task's card leaves it only once the organisation's stands.
  * On the person's own tab a card whose task is not wanted there is removed; on the organisation's, only a card whose `owner` is this
- * person. No other task file is read; the tabs' files that are not the package's cards are left alone.
+ * person. No other task file is read; the tabs' files that are not the package's cards are left alone. `helpers`, where the conversation
+ * has a session file, adds the cards of the helpers' schedules it made to the person's own tab.
  */
-export function mirror(tasks: string, person: string, organisation?: { readonly dir: string; readonly moved: string }): void {
+export function mirror(tasks: string, person: string, organisation?: { readonly dir: string; readonly moved: string }, helpers?: { readonly root: string; readonly session: string }): void {
   const moved = organisation === undefined ? new Set<string>() : readMoved(organisation.moved);
   const all = readTasks(tasks).flatMap((task) => cardOf(task) ?? []);
   const me = basename(person);
   if (organisation !== undefined) keep(join(organisation.dir, TAB), new Map(all.filter((card) => moved.has(card.id)).map((card) => [card.file, cardText({ ...card, owner: me })])), (body) => ownerOf(body) === me);
-  keep(join(person, TAB), new Map(all.filter((card) => !moved.has(card.id)).map((card) => [card.file, cardText(card)])), () => true);
+  const own = [...all.filter((card) => !moved.has(card.id)), ...(helpers === undefined ? [] : helperCards(helpers.root, helpers.session))];
+  keep(join(person, TAB), new Map(own.map((card) => [card.file, cardText(card)])), () => true);
 }
 
 /**
@@ -206,15 +273,40 @@ export function move(dataDir: string, sessionId: string, id: string, person: str
   return undefined;
 }
 
+/** pi-subagents' own call for each key of a helper's schedule (`/cx-background helper <verb> <id>`). */
+const MANAGE: Readonly<Record<string, string>> = { run: "schedule.run", pause: "schedule.pause", resume: "schedule.resume", delete: "schedule.delete" };
+
+/**
+ * One of pi-subagents' `manage` actions through its in-process RPC, as its `extension-api.md` gives it: answered with nothing where it was
+ * done, else with pi-subagents' own words for why not.
+ */
+export function manage(events: ExtensionAPI["events"], action: string, id: string): Promise<string | undefined> {
+  const requestId = randomUUID();
+  return new Promise((done) => {
+    const off = events.on(`subagents:rpc:v1:reply:${requestId}`, (reply) => {
+      off();
+      const said = reply as { readonly success?: unknown; readonly error?: { readonly message?: unknown } } | undefined;
+      done(said?.success === true ? undefined : String(said?.error?.message));
+    });
+    events.emit("subagents:rpc:v1:request", { version: 1, requestId, method: "manage", params: { action, id } });
+  });
+}
+
 /**
  * The board's 后台任务 tab, kept as this conversation's task file stands: at each session start, at each change of the scheduler's
  * directory while the session lasts, and at `/cx-background sync`. The page's keys call the scheduler's own command through the board,
  * then `sync`, which answers once the cards stand as the scheduler's file does: the page reads the tab after that answer.
  */
+/** Where this conversation's helpers' schedules are read, where it has a session file for pi-subagents to bind them to. */
+const helpersOf = (ctx: { readonly cwd: string; readonly sessionManager: { getSessionFile(): string | undefined } }): { readonly root: string; readonly session: string } | undefined => {
+  const session = ctx.sessionManager.getSessionFile();
+  return session === undefined ? undefined : { root: schedulesDir(ctx.cwd), session };
+};
+
 export function boardCards(pi: ExtensionAPI): void {
   if (process.env[CHILD] === "1") return;
-  let watcher: FSWatcher | undefined;
-  const end = (): void => { watcher?.close(); watcher = undefined; };
+  const watchers: FSWatcher[] = [];
+  const end = (): void => { for (const one of watchers.splice(0)) one.close(); };
   pi.on("session_start", (_event, ctx) => {
     end();
     const person = personDir(ctx.cwd);
@@ -224,20 +316,33 @@ export function boardCards(pi: ExtensionAPI): void {
     const tasks = tasksFile(dataDir, session);
     const org = organisationDir();
     const organisation = org === undefined ? undefined : { dir: org, moved: movedFile(dataDir, session) };
+    const helpers = helpersOf(ctx);
     mkdirSync(dataDir, { recursive: true });
-    const follow = (): void => { try { mirror(tasks, person, organisation); } catch { /* mended at the next change */ } };
-    try {
-      const made = watch(dataDir, follow);
-      made.on("error", () => { made.close(); });
-      watcher = made;
-    } catch { /* mended at the next session start */ }
+    const follow = (): void => { try { mirror(tasks, person, organisation, helpers); } catch { /* mended at the next change */ } };
+    const watching = (dir: string, recursive: boolean): void => {
+      try {
+        const made = watch(dir, { recursive }, follow);
+        made.on("error", () => { made.close(); });
+        watchers.push(made);
+      } catch { /* mended at the next session start */ }
+    };
+    watching(dataDir, false);
+    // pi-subagents makes its schedules' directory with the same mode on its first schedule; a schedule's files are in a directory of its own.
+    if (helpers !== undefined) { mkdirSync(helpers.root, { recursive: true, mode: 0o700 }); watching(helpers.root, true); }
     follow();
   });
   pi.on("session_shutdown", end);
   pi.registerCommand(COMMAND, {
-    description: "Board keys for scheduled tasks. Subcommands: move <task-id>, to the organisation's board; sync, which writes the 后台任务 cards as the task file stands now.",
+    description: "Board keys for scheduled tasks. Subcommands: move <task-id>, to the organisation's board; helper run|pause|resume|delete <schedule-id>, a helper's schedule through pi-subagents; sync, which writes the 后台任务 cards as the task file stands now.",
     handler: async (args, ctx) => {
       const [verb, id, ...more] = args.trim().split(/\s+/);
+      if (verb === "helper") {
+        const [action, schedule, ...rest] = [id, ...more];
+        if (action === undefined || MANAGE[action] === undefined || schedule === undefined || rest.length > 0 || !SCHEDULE_ID.test(schedule)) { ctx.ui.notify(`Usage: /${COMMAND} helper run|pause|resume|delete <schedule-id>`, "error"); return; }
+        const refused = await manage(pi.events, MANAGE[action]!, schedule);
+        if (refused !== undefined) ctx.ui.notify(refused, "error");
+        return;
+      }
       const dataDir = dataDirOf(ctx.cwd, isProjectTrusted(ctx));
       const session = ctx.sessionManager.getSessionId();
       if (verb === "sync" && id === undefined) {
@@ -245,7 +350,7 @@ export function boardCards(pi: ExtensionAPI): void {
         if (person === undefined) { ctx.ui.notify("No board for this conversation.", "error"); return; }
         const org = organisationDir();
         try {
-          mirror(tasksFile(dataDir, session), person, org === undefined ? undefined : { dir: org, moved: movedFile(dataDir, session) });
+          mirror(tasksFile(dataDir, session), person, org === undefined ? undefined : { dir: org, moved: movedFile(dataDir, session) }, helpersOf(ctx));
         } catch {
           ctx.ui.notify("The cards were not written.", "error");
         }

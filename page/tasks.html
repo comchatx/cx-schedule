@@ -9,7 +9,9 @@
   tasks of the conversation cx has open, one row a task, read from the cards the package writes in the tab as that conversation's task
   file stands: the task's name, its schedule as stored, its last run and its next run, a key that runs it now, a switch that turns
   it off and on, and × that deletes it after a question. The name shows the task's runs under the row, as the scheduler keeps them.
-  The keys call the scheduler's own `/cron` through the board (`cxBoard.command`); on a board without it they are not drawn.
+  The keys call the scheduler's own `/cron` through the board (`cxBoard.command`); on a board without it they are not drawn. A helper's
+  schedule, pi-subagents' own, is a row of the same list, with the same facts and keys, which call pi-subagents through the package's
+  `/cx-background helper`.
   The board hands the page its theme's values and the ready-made elements (`class="kit"`); what they do not give is below. The one
   theme value the board does not hand a page, the outline of what failed, is carried here, as the app's theme names it.
   The list leaves the place after it free: rows another package writes in this tab are not this page's.
@@ -167,6 +169,8 @@
   const KIND = { schedule: ["M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z", "M12 7.5V12l3 2"] };
 
   // ---- Reading a card: its front matter, one fact a line as JSON ----
+  /** A helper's schedule's card, pi-subagents' own schedule, beside the scheduler's tasks' `schedule-` cards. */
+  const HELPER = "helper-schedule-";
   const time = (value) => { const at = Date.parse(value); return Number.isFinite(at) ? at : undefined; };
   function readCard(file, raw) {
     const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(raw);
@@ -180,8 +184,9 @@
     if (facts.kind !== "task" || facts.type !== "schedule") return undefined;
     const last = facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at) } : undefined;
     // A key acts on the task its file names: the card's own id must agree with the name, or the row has no keys.
-    const named = /^schedule-([A-Za-z0-9_-]{1,80})\.md$/.exec(file)?.[1];
-    return ({ file, type: "schedule", id: named, agrees: named !== undefined && facts.id === named,
+    const helper = file.startsWith(HELPER);
+    const named = (helper ? /^helper-schedule-([A-Za-z0-9][A-Za-z0-9._-]{0,63})\.md$/ : /^schedule-([A-Za-z0-9_-]{1,80})\.md$/).exec(file)?.[1];
+    return ({ file, type: "schedule", helper, id: named, agrees: named !== undefined && facts.id === named,
       name: typeof facts.name === "string" ? facts.name : "", schedule: facts.schedule && typeof facts.schedule === "object" ? facts.schedule : {},
       enabled: facts.enabled !== false, next: time(facts.next), last: last?.at === undefined ? undefined : last,
       runs: (Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at) })).filter((one) => one.at !== undefined),
@@ -226,6 +231,14 @@
       return h("code", { dir: "ltr" }, expr);
     }
     if (schedule?.type === "once") return w().once;
+    // A helper's schedule on a calendar, its time as stored in its own zone: every day, or the days of the week it names.
+    if (schedule?.type === "calendar" && /^\d{2}:\d{2}$/.test(schedule.at ?? "")) {
+      const days = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+      const on = Array.isArray(schedule.on) ? days.filter((day) => schedule.on.includes(day)) : [];
+      if (schedule.every === "day" || (schedule.every === "week" && on.length === 7)) return w().daily(schedule.at);
+      if (schedule.every === "week" && on.join() === "mon,tue,wed,thu,fri") return w().weekdays(schedule.at);
+      if (schedule.every === "week" && on.length === 1) return w().weekly(w().dayNames[days.indexOf(on[0])], schedule.at);
+    }
     if (schedule?.type !== "cron") return h("code", { dir: "ltr" }, expr);
     const parts = expr.split(/\s+/);
     const [minute, hour, dom, month, dow] = parts;
@@ -263,8 +276,9 @@
   const gone = new Set();
   const focusOn = (one, selector) => document.getElementById(one.file)?.querySelector(selector)?.focus({ preventScroll: true });
 
-  /** The scheduler's own words for each key (`/cron run|enable|disable <id>`). */
+  /** The scheduler's own words for each key (`/cron run|enable|disable <id>`), and pi-subagents' for a helper's schedule. */
   const VERBS = { run: "run", on: "enable", off: "disable", delete: "delete" };
+  const HELPER_VERBS = { run: "run", on: "resume", off: "pause", delete: "delete" };
   /** The package's own command: `sync` writes the tab's cards as the scheduler's file stands, and answers once they do. */
   const COMMAND = "cx-background";
   const refused = (error) => { if (error?.message === "unavailable") { keyed = false; hush(); } else say(w().notDone); };
@@ -272,7 +286,8 @@
    * A press's command. The move is the package's own (`/cx-background move <id>`), on the presser's pi. Any other is the scheduler's,
    * on the pi of the person whose conversation holds the task: on the organisation's board its card's `owner`.
    */
-  const commandOf = (one, press) => (press === "move" ? ["cx-background", `move ${one.id}`] : ["cron", `${VERBS[press]} ${one.id}`, ...(onOrg() && one.owner !== undefined ? [{ person: one.owner }] : [])]);
+  const commandOf = (one, press) => (one.helper ? [COMMAND, `helper ${HELPER_VERBS[press]} ${one.id}`]
+    : press === "move" ? ["cx-background", `move ${one.id}`] : ["cron", `${VERBS[press]} ${one.id}`, ...(onOrg() && one.owner !== undefined ? [{ person: one.owner }] : [])]);
   /** The package's sync, on the pi that wrote the row's card: on the organisation's board its owner's. */
   const syncOf = (one) => [COMMAND, "sync", ...(onOrg() && one.owner !== undefined ? [{ person: one.owner }] : [])];
   /** Which board the page is on, as the board says (`context.board`). */
@@ -358,7 +373,8 @@
     const named = typeof maker?.name === "string" && maker.name.trim() !== "" ? maker.name : maker?.letter;
     const made = maker !== undefined && h("span", { class: "tk-person", role: "img", "aria-label": w().madeBy(named), title: w().madeBy(named) }, maker.letter);
     // On one's own board, where the board says the person is a member of an organisation, the move key: the organisation's mark.
-    const org = board?.context?.board === "own" ? board?.context?.organization : undefined;
+    // A helper's schedule belongs to the conversation that made it, and has no move key.
+    const org = board?.context?.board === "own" && !one.helper ? board?.context?.organization : undefined;
     const move = typeof org?.letter === "string" && org.letter !== "" && h("button", { type: "button", class: "hc-mark", "data-act": "move", "aria-label": w().named(w().move, one.name), title: w().move,
       onclick: () => {
         // Answered, the row leaves and the keyboard goes on as a delete hands it on: the row after it, else the one before; there its
@@ -414,7 +430,8 @@
       h("button", { type: "button", class: "tk-open", "data-act": "runs", "aria-expanded": String(shows), "aria-controls": `${one.file}-runs`,
         onclick: () => { if (shows) { open.delete(one.file); every.delete(one.file); } else open.add(one.file); draw(); focusOn(one, '[data-act="runs"]'); } },
         h("span", { title: one.name }, one.name)));
-    return h("li", { class: "bp-row tk-row", id: one.file, "data-state": state, "aria-labelledby": `${one.file}-name` },
+    // A helper's row is marked as one for the sheet's mark of who runs it, which is not yet drawn.
+    return h("li", { class: "bp-row tk-row", id: one.file, "data-state": state, "data-by": one.helper ? "helper" : undefined, "aria-labelledby": `${one.file}-name` },
       h("div", { class: "bp-words" }, name, facts(one)), h("div", { class: "tk-keys" }, keys), ask, shows && runsOf(one));
   }
 
@@ -458,7 +475,7 @@
       if (files.length > 0) draw();
       return;
     }
-    const ours = listed.filter((one) => one.file.startsWith("schedule-") && one.file.endsWith(".md"));
+    const ours = listed.filter((one) => (one.file.startsWith("schedule-") || one.file.startsWith(HELPER)) && one.file.endsWith(".md"));
     for (const file of gone) if (!ours.some((one) => one.file === file)) gone.delete(file);
     const pressed = new Set(settles());
     const now = new Map();

@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import taskScheduler from "@amaster.ai/pi-task-scheduler";
 import { fauxProvider } from "@earendil-works/pi-ai";
+import subagents from "pi-subagents";
 import { createAgentSession, DefaultResourceLoader, type ExtensionAPI, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, vi } from "vitest";
 import { TAB } from "../extensions/board-cards.js";
@@ -19,8 +20,11 @@ export async function until<T>(read: () => T | undefined, what: string): Promise
   throw new Error(`never: ${what}`);
 }
 
-/** pi with the scheduler and the given extensions; `wrap` stands between the scheduler and pi, as a fixture needs. */
-export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], wrap: (pi: ExtensionAPI) => ExtensionAPI = (pi) => pi, member = false) {
+/**
+ * pi with the scheduler and the given extensions; `wrap` stands between the scheduler and pi, as a fixture needs. With `helpers`, pi-subagents
+ * is loaded too and the conversation is kept in a file under the tree, as the computer keeps it, so a schedule can be bound to it.
+ */
+export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], wrap: (pi: ExtensionAPI) => ExtensionAPI = (pi) => pi, member = false, helpers = false) {
   const home = scratch();
   const agentDir = join(home, ".pi", "agent");
   const cwd = join(home, "tenant");
@@ -37,12 +41,12 @@ export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], w
   vi.stubEnv("CX_PERSON_FACTS", `Their board directory is ${person}/.${member ? `\nThey are a member of an organization, whose board every member sees and changes alike; its directory is ${org}/.` : ""}`);
   const faux = fauxProvider();
   const resourceLoader = new DefaultResourceLoader({ cwd, agentDir, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
-    extensionFactories: [(pi: ExtensionAPI) => taskScheduler(wrap(pi)), ...extensions] } as never);
+    extensionFactories: [(pi: ExtensionAPI) => taskScheduler(wrap(pi)), ...(helpers ? [subagents] : []), ...extensions] } as never);
   await resourceLoader.reload();
   const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"), modelsPath: join(agentDir, "models.json") });
   modelRuntime.registerNativeProvider(faux.provider);
   await modelRuntime.setRuntimeApiKey(faux.getModel().provider, "stand-in");
-  const { session } = await createAgentSession({ cwd, agentDir, model: faux.getModel(), modelRuntime, resourceLoader, sessionManager: SessionManager.inMemory(cwd),
+  const { session } = await createAgentSession({ cwd, agentDir, model: faux.getModel(), modelRuntime, resourceLoader, sessionManager: helpers ? SessionManager.create(cwd, join(cwd, ".pi", "sessions")) : SessionManager.inMemory(cwd),
     settingsManager: SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } }) } as never);
   const notices: string[] = [];
   const errors: string[] = [];
@@ -56,7 +60,7 @@ export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], w
   const close = async (): Promise<void> => { await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" } as never); session.dispose(); };
   const orgTab = join(org, TAB);
   const orgCards = (): Record<string, string> => { try { return Object.fromEntries(readdirSync(orgTab).filter((one) => one.endsWith(".md")).map((one) => [one, readFileSync(join(orgTab, one), "utf8")])); } catch { return {}; } };
-  return { session, faux, cards, orgCards, orgTab, tab, data, notices, errors, close };
+  return { session, faux, cards, orgCards, orgTab, tab, data, cwd, notices, errors, close };
 }
 
 export const users = (session: { messages: readonly { role: string; content?: unknown }[] }): string[] =>

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- 后台任务 lists a helper's schedule, pi-subagents' own, beside the conversation's tasks: each `sessionOnly` schedule this conversation made, read from `.pi/subagents/schedules/<id>/` (`schedule.json`, `history.json`) into a card `helper-schedule-<id>.md` with a task's facts. A schedule of the whole project, or another conversation's, is not listed.
+- Its keys go through pi-subagents' own RPC `manage`, by `/cx-background helper run|pause|resume|delete <id>`: ▶, the switch and ×, as a task's. A refusal is pi-subagents' error notice, which the page takes as a task's.
+- Its time is said with the page's words: every N hours, every day at a time, weekdays, one day of the week. Any other form is shown as stored, in the face for code.
+- `comchatx.builds` names pi-subagents. `package-lock.json` carries the package's version.
+
 ## 0.7.0
 
 - `/cx-background move <id>` gives a task to the organisation's board: its card is written there with `owner` first, and only then does the person's own card go and `Moved:` get said; a board that does not take the card refuses the move. The mirror removes there only its own person's cards.

@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { boardCards, cardOf, cardText, conversationKey, dataDirOf, mirror, move, movedFile, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
+import { boardCards, cardOf, cardText, conversationKey, dataDirOf, helperCardOf, helperCards, mirror, move, movedFile, organisationDir, schedulesDir, TAB, tasksFile } from "../extensions/board-cards.js";
 import { scratch } from "./pi.js";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -143,7 +143,7 @@ function hooked(box: ReturnType<typeof tree>, sent: string[] = []) {
   const send = async (text: string): Promise<void> => { sent.push(text); };
   boardCards({ sendUserMessage: send, sendMessage: send, on: (name: string, hook: (event: unknown, ctx: unknown) => void) => hooks.set(name, hook), registerCommand: () => undefined } as never);
   return {
-    start: (sessionId = "conversation-a") => hooks.get("session_start")!({}, { cwd: box.root, sessionManager: { getSessionId: () => sessionId } }),
+    start: (sessionId = "conversation-a") => hooks.get("session_start")!({}, { cwd: box.root, sessionManager: { getSessionId: () => sessionId, getSessionFile: () => undefined } }),
     stop: () => hooks.get("session_shutdown")!({}, {}),
   };
 }
@@ -265,4 +265,75 @@ it("a move the organisation's board does not take is refused, and the task stays
   writeFileSync(organisation.moved, JSON.stringify([ID]));
   expect(() => mirror(box.own, box.person, organisation)).toThrow();
   expect(Object.keys(box.cards())).toEqual([CARD]);
+});
+
+/** A schedule as pi-subagents keeps it (`.pi/subagents/schedules/<id>/schedule.json`), bound to the conversation whose session file it names. */
+const helperSchedule = (id: string, more: Record<string, unknown> = {}) => ({
+  schemaVersion: 1, id, name: "Buy Box check", cwd: "/tenant",
+  trigger: { kind: "calendar", every: "day", at: "09:00", timezone: "Asia/Shanghai", nextLocalDate: "2026-12-04", nextRunAt: "2026-12-04T01:00:00.000Z" },
+  target: { workflowScript: "return runs.run(\"main\", { agent: \"buy-box\", task: \"Check\" });", args: {} },
+  overlap: "skip", catchUp: "latest", paused: false, sessionOnly: true, ownerSessionFile: "/tenant/.pi/sessions/a.jsonl", quiet: true, createdAt: T, updatedAt: T, ...more,
+});
+const put = (root: string, id: string, schedule: unknown, runs: unknown[] = []): void => {
+  mkdirSync(join(root, id), { recursive: true });
+  writeFileSync(join(root, id, "schedule.json"), JSON.stringify(schedule));
+  writeFileSync(join(root, id, "history.json"), JSON.stringify({ schemaVersion: 1, runs }));
+};
+
+it("reads a helper's schedule as pi-subagents keeps it: its name, its trigger as stored, on or paused, its next run, and its runs as a task's", () => {
+  const runs = [
+    { id: "r4", state: "running", plannedAt: "2026-12-03T01:00:00.000Z", startedAt: "2026-12-03T01:00:01.000Z" },
+    { id: "r3", state: "missed", plannedAt: "2026-12-02T01:00:00.000Z" },
+    { id: "r2", state: "failed_launch", plannedAt: "2026-12-01T01:00:00.000Z" },
+    { id: "r1", state: "completed", plannedAt: "2026-11-30T01:00:00.000Z", startedAt: "2026-11-30T01:00:02.000Z" },
+    { id: "r0", state: "skipped", plannedAt: "2026-11-29T01:00:00.000Z" },
+  ];
+  expect(helperCardOf(helperSchedule("buy-box"), runs)).toEqual({
+    file: "helper-schedule-buy-box.md", id: "buy-box", name: "Buy Box check",
+    schedule: { type: "calendar", expr: "every day at 09:00 Asia/Shanghai", every: "day", at: "09:00", timezone: "Asia/Shanghai" },
+    enabled: true, next: "2026-12-04T01:00:00.000Z", last: { status: "running", at: "2026-12-03T01:00:01.000Z" },
+    // A skipped and a missed time are not runs; a launch that failed has no start, so its planned time stands.
+    runs: [{ status: "success", at: "2026-11-30T01:00:02.000Z" }, { status: "error", at: "2026-12-01T01:00:00.000Z" }, { status: "running", at: "2026-12-03T01:00:01.000Z" }],
+  });
+  expect(helperCardOf(helperSchedule("w", { trigger: { kind: "calendar", every: "week", on: ["mon", "fri"], at: "08:30", timezone: "UTC", nextRunAt: T } }), [])!.schedule)
+    .toEqual({ type: "calendar", expr: "every week (mon, fri) at 08:30 UTC", every: "week", at: "08:30", on: ["mon", "fri"], timezone: "UTC" });
+  expect(helperCardOf(helperSchedule("i", { trigger: { kind: "interval", every: "2h", everyMs: 7_200_000, anchorAt: T, nextRunAt: T } }), [])!.schedule).toEqual({ type: "interval", expr: "2h" });
+  expect(helperCardOf(helperSchedule("o", { trigger: { kind: "once", at: "+30m", nextRunAt: T } }), [])!.schedule).toEqual({ type: "once", expr: "+30m" });
+  // Paused, it has no next run; with no name, its id.
+  expect(helperCardOf(helperSchedule("p", { paused: true, name: " " }), [])).toMatchObject({ name: "p", enabled: false });
+  expect(helperCardOf(helperSchedule("p", { paused: true }), [])).not.toHaveProperty("next");
+  // At most 25 runs, the newest, the oldest first.
+  const many = Array.from({ length: 30 }, (_, n) => ({ state: "completed", startedAt: new Date(Date.UTC(2026, 10, 30 - n)).toISOString() }));
+  const kept = helperCardOf(helperSchedule("m"), many)!.runs;
+  expect(kept).toHaveLength(25);
+  expect(kept.at(-1)!.at).toBe(many[0]!.startedAt);
+  expect(helperCardOf(helperSchedule("../x"), [])).toBeUndefined();
+});
+
+it("lists only the helpers' schedules this conversation made: a schedule of the whole project, or another conversation's, has no card", () => {
+  const root = schedulesDir(scratch());
+  put(root, "mine", helperSchedule("mine"));
+  put(root, "project", helperSchedule("project", { sessionOnly: undefined, ownerSessionFile: undefined }));
+  put(root, "other", helperSchedule("other", { ownerSessionFile: "/tenant/.pi/sessions/b.jsonl" }));
+  mkdirSync(join(root, "broken"));
+  writeFileSync(join(root, "broken", "schedule.json"), "{");
+  expect(helperCards(root, "/tenant/.pi/sessions/a.jsonl").map((one) => one.id)).toEqual(["mine"]);
+  expect(helperCards(join(root, "none"), "/tenant/.pi/sessions/a.jsonl")).toEqual([]);
+});
+
+it("the mirror draws this conversation's helpers' schedules beside its tasks on the person's own tab, and removes one that is gone", () => {
+  const t = tree({ [A]: [task()] });
+  const root = schedulesDir(t.root);
+  put(root, "buy-box", helperSchedule("buy-box"));
+  mkdirSync(t.tab, { recursive: true });
+  writeFileSync(join(t.tab, "command-1.md"), "another package's");
+  mirror(t.own, t.person, undefined, { root, session: "/tenant/.pi/sessions/a.jsonl" });
+  expect(Object.keys(t.cards())).toEqual(["command-1.md", "helper-schedule-buy-box.md", CARD]);
+  expect(t.cards()["helper-schedule-buy-box.md"]).toBe(cardText(helperCardOf(helperSchedule("buy-box"), [])!));
+  put(root, "buy-box", helperSchedule("buy-box", { paused: true }));
+  mirror(t.own, t.person, undefined, { root, session: "/tenant/.pi/sessions/a.jsonl" });
+  expect(t.cards()["helper-schedule-buy-box.md"]).toContain("enabled: false");
+  // Without a session file, or once the schedule is deleted, its card goes; the tab's other files stay.
+  mirror(t.own, t.person);
+  expect(Object.keys(t.cards())).toEqual(["command-1.md", CARD]);
 });
