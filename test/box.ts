@@ -11,8 +11,8 @@ import { scratch } from "./pi.js";
 // pi itself, in-process, on a scripted model, with the scheduler the box installs and this package's extensions: no vendor is called.
 afterEach(() => { vi.unstubAllEnvs(); });
 
-export async function until<T>(read: () => T | undefined, what: string): Promise<T> {
-  for (let n = 0; n < 200; n++) {
+export async function until<T>(read: () => T | undefined, what: string, ms = 5000): Promise<T> {
+  for (let n = 0; n < ms / 25; n++) {
     const found = read();
     if (found !== undefined) return found;
     await new Promise((done) => setTimeout(done, 25));

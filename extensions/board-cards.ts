@@ -278,9 +278,9 @@ const MANAGE: Readonly<Record<string, string>> = { run: "schedule.run", pause: "
 
 /**
  * One of pi-subagents' `manage` actions through its in-process RPC, as its `extension-api.md` gives it: answered with nothing where it was
- * done, else with pi-subagents' own words for why not.
+ * done, else with pi-subagents' own words for why not. A run is noisy unless the call itself says `quiet`, whatever the schedule holds.
  */
-export function manage(events: ExtensionAPI["events"], action: string, id: string): Promise<string | undefined> {
+export function manage(events: ExtensionAPI["events"], action: string, id: string, quiet = false): Promise<string | undefined> {
   const requestId = randomUUID();
   return new Promise((done) => {
     const off = events.on(`subagents:rpc:v1:reply:${requestId}`, (reply) => {
@@ -288,7 +288,7 @@ export function manage(events: ExtensionAPI["events"], action: string, id: strin
       const said = reply as { readonly success?: unknown; readonly error?: { readonly message?: unknown } } | undefined;
       done(said?.success === true ? undefined : String(said?.error?.message));
     });
-    events.emit("subagents:rpc:v1:request", { version: 1, requestId, method: "manage", params: { action, id } });
+    events.emit("subagents:rpc:v1:request", { version: 1, requestId, method: "manage", params: { action, id, ...(quiet ? { quiet } : {}) } });
   });
 }
 
@@ -339,7 +339,9 @@ export function boardCards(pi: ExtensionAPI): void {
       if (verb === "helper") {
         const [action, schedule, ...rest] = [id, ...more];
         if (action === undefined || MANAGE[action] === undefined || schedule === undefined || rest.length > 0 || !SCHEDULE_ID.test(schedule)) { ctx.ui.notify(`Usage: /${COMMAND} helper run|pause|resume|delete <schedule-id>`, "error"); return; }
-        const refused = await manage(pi.events, MANAGE[action]!, schedule);
+        // ▶ runs as the schedule's own fire does: quiet where the schedule is.
+        const stored = action === "run" ? readJson(join(schedulesDir(ctx.cwd), schedule, "schedule.json")) : undefined;
+        const refused = await manage(pi.events, MANAGE[action]!, schedule, record(stored) && stored["quiet"] === true);
         if (refused !== undefined) ctx.ui.notify(refused, "error");
         return;
       }

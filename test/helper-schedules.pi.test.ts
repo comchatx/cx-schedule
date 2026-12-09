@@ -1,5 +1,7 @@
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterAll, expect, it, vi } from "vitest";
 import { boardCards, schedulesDir } from "../extensions/board-cards.js";
@@ -19,11 +21,11 @@ async function call(pi: Pi, text: string): Promise<string | undefined> {
 }
 
 /** cx makes a helper's schedule by pi-subagents' own tool, bound to this conversation, as the Buy Box guard's check is made. */
-async function withSchedule(pi: Pi, sessionOnly = true): Promise<string> {
-  writeFileSync(join(pi.cwd, "check.js"), 'return runs.run("main", { agent: "worker", task: "Check" });\n');
+async function withSchedule(pi: Pi, sessionOnly = true, quiet = true, model?: string): Promise<string> {
+  writeFileSync(join(pi.cwd, "check.js"), `return runs.run("main", { agent: "worker", task: "Check"${model === undefined ? "" : `, model: ${JSON.stringify(model)}`} });\n`);
   pi.faux.setResponses([
     fauxAssistantMessage([fauxToolCall("subagent", { action: "schedule.create", id: "buy-box-check", workflow: "./check.js", sessionOnly,
-      options: { name: "Buy Box check", every: "day", at: "09:00", timezone: "UTC", quiet: true } })], { stopReason: "toolUse" }),
+      options: { name: "Buy Box check", every: "day", at: "09:00", timezone: "UTC", ...(quiet ? { quiet } : {}) } })], { stopReason: "toolUse" }),
     fauxAssistantMessage([fauxText("Set.")]),
   ]);
   await pi.session.prompt("check my Buy Box every day at 9");
@@ -100,3 +102,103 @@ it("a schedule of the whole project is not this conversation's and has no card",
     await pi.close();
   }
 }, 30_000);
+
+/**
+ * The helper's own model: a scripted one on loopback in Google's protocol, which the helper's own pi process calls, as the box's helper calls
+ * its vendor. It finds nothing, or first asks cx whether to lower the price.
+ */
+async function helperModel(pi: Pi, asks: boolean) {
+  let asked = false;
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      const part = asks && !asked
+        ? { functionCall: { name: "contact_supervisor", args: { reason: "need_decision", message: "Another seller holds the Buy Box. Lower the price?" } } }
+        : { text: "Nothing to report." };
+      asked ||= "functionCall" in part;
+      const event = (value: unknown): string => `data: ${JSON.stringify(value)}\n\n`;
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write(event({ candidates: [{ content: { role: "model", parts: [part] } }] }));
+      response.end(event({ candidates: [{ content: { role: "model", parts: [] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } }));
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const agentDir = join(pi.cwd, "..", ".pi", "agent");
+  writeFileSync(join(agentDir, "models.json"), JSON.stringify({ providers: { google: { baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1beta`, apiKey: "stand-in" } } }));
+  vi.stubEnv("PI_SUBAGENT_PI_BINARY", join(process.cwd(), "node_modules", ".bin", "pi"));
+  vi.stubEnv("PI_OFFLINE", "1");
+  vi.stubEnv("PI_SKIP_VERSION_CHECK", "1");
+  vi.stubEnv("PI_TELEMETRY", "0");
+  return { close: () => { server.closeAllConnections(); server.close(); } };
+}
+
+/** cx's turn when a helper's result or ask wakes it: it answers an ask, and puts one card in the seller's Inbox, as cx does. */
+const inbox = (pi: Pi): string => join(pi.cwd, "board", "seller", "待办");
+function cxWakes(pi: Pi): void {
+  let woken = 0;
+  const card = () => fauxToolCall("write", { path: join(inbox(pi), `card-${++woken}.md`), content: "---\nkind: card\n---\n" });
+  pi.faux.setResponses(Array.from({ length: 4 }, () => (context: { messages: readonly unknown[] }) => {
+    const said = JSON.stringify(context.messages.at(-1));
+    if (said.includes('"role":"toolResult"')) return fauxAssistantMessage([fauxText("Done.")]);
+    const ask = /replyTo: \\"([0-9a-f-]{36})\\"/.exec(said);
+    return fauxAssistantMessage([...(ask === null ? [] : [fauxToolCall("subagent_supervisor", { action: "reply", replyTo: ask[1]!, message: "Leave the price." })]), card()], { stopReason: "toolUse" });
+  }));
+}
+
+/** ▶ on the row, then what cx was given once the run has ended and its result has had time to arrive. */
+async function pressRun(pi: Pi, settle: (calls: number) => boolean) {
+  const calls = pi.faux.state.callCount;
+  const history = join(schedulesDir(pi.cwd), "buy-box-check", "history.json");
+  expect(await call(pi, "helper run buy-box-check")).toBe("handled");
+  const run = await until(() => {
+    try { const one = (JSON.parse(readFileSync(history, "utf8")) as { runs: { state: string }[] }).runs[0]; return one !== undefined && one.state !== "running" ? one : undefined; } catch { return undefined; }
+  }, "the run's end", 60_000);
+  await until(() => (settle(pi.faux.state.callCount - calls) ? true : undefined), "cx as the run leaves it", 10_000);
+  await new Promise((done) => setTimeout(done, 1500));
+  await pi.session.agent.waitForIdle?.();
+  const cards = existsSync(inbox(pi)) ? readdirSync(inbox(pi)).length : 0;
+  return { state: run.state, requests: pi.faux.state.callCount - calls, cards };
+}
+
+it("▶ on a quiet helper schedule runs as its timed fire does: a check that finds nothing gives cx no request, no turn and no Inbox card", async () => {
+  const pi = await box([boardCards], (one) => one, false, true);
+  const helper = await helperModel(pi, false);
+  try {
+    await withSchedule(pi, true, true, "google/gemini-3.6-flash");
+    mkdirSync(inbox(pi), { recursive: true });
+    cxWakes(pi);
+    expect(await pressRun(pi, (requests) => requests === 0)).toEqual({ state: "completed", requests: 0, cards: 0 });
+    expect(pi.errors).toEqual([]);
+  } finally {
+    helper.close();
+    await pi.close();
+  }
+}, 90_000);
+
+it("▶ on a helper schedule that is not quiet wakes cx as before: one turn, one Inbox card", async () => {
+  const pi = await box([boardCards], (one) => one, false, true);
+  const helper = await helperModel(pi, false);
+  try {
+    await withSchedule(pi, true, false, "google/gemini-3.6-flash");
+    mkdirSync(inbox(pi), { recursive: true });
+    cxWakes(pi);
+    expect(await pressRun(pi, (requests) => requests >= 2)).toEqual({ state: "completed", requests: 2, cards: 1 });
+  } finally {
+    helper.close();
+    await pi.close();
+  }
+}, 90_000);
+
+it("▶ on a quiet helper schedule whose helper asks still gives cx its one turn, and the run that ends after it gives none", async () => {
+  const pi = await box([boardCards], (one) => one, false, true);
+  const helper = await helperModel(pi, true);
+  try {
+    await withSchedule(pi, true, true, "google/gemini-3.6-flash");
+    mkdirSync(inbox(pi), { recursive: true });
+    cxWakes(pi);
+    expect(await pressRun(pi, (requests) => requests >= 2)).toEqual({ state: "completed", requests: 2, cards: 1 });
+  } finally {
+    helper.close();
+    await pi.close();
+  }
+}, 90_000);
