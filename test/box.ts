@@ -46,6 +46,8 @@ export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], w
   const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"), modelsPath: join(agentDir, "models.json") });
   modelRuntime.registerNativeProvider(faux.provider);
   await modelRuntime.setRuntimeApiKey(faux.getModel().provider, "stand-in");
+  // A helper's model is found in cx's own registry, which lists a provider only with a key: google's, for the helper's scripted model on loopback.
+  if (helpers) await modelRuntime.setRuntimeApiKey("google", "stand-in");
   const { session } = await createAgentSession({ cwd, agentDir, model: faux.getModel(), modelRuntime, resourceLoader, sessionManager: helpers ? SessionManager.create(cwd, join(cwd, ".pi", "sessions")) : SessionManager.inMemory(cwd),
     settingsManager: SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } }) } as never);
   const notices: string[] = [];

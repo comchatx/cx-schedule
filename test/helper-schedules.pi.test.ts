@@ -2,7 +2,7 @@ import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterAll, expect, it, vi } from "vitest";
 import { boardCards, schedulesDir } from "../extensions/board-cards.js";
 import { box, until } from "./box.js";
@@ -145,14 +145,37 @@ function cxWakes(pi: Pi): void {
   }));
 }
 
+/**
+ * The helper's own record where its run did not complete: the run's error, each async run's status and exit, and the last lines of its logs.
+ * A path is said from the test's own folders only; any other is cut to its file name.
+ */
+function helperRecord(pi: Pi, run: Readonly<Record<string, unknown>>): string {
+  const home = dirname(pi.cwd);
+  const said = (text: string): string => text.split(runs).join("<runs>").split(home).join("<home>").split(process.cwd()).join("<package>")
+    .replace(/(?<![<\w])(\/[^\s"'`:,()]+)+/g, (path) => `…/${basename(path)}`);
+  const tail = (file: string): string => { try { return readFileSync(file, "utf8").trimEnd().split("\n").slice(-15).join("\n"); } catch { return ""; } };
+  const lines = [`run: ${JSON.stringify({ state: run["state"], error: run["error"] })}`];
+  const dir = join(runs, "async-subagent-runs");
+  for (const id of existsSync(dir) ? readdirSync(dir).filter((one) => !one.startsWith(".")) : []) {
+    const status = (() => { try { return JSON.parse(readFileSync(join(dir, id, "status.json"), "utf8")) as Record<string, unknown>; } catch { return {}; } })();
+    if (typeof status["cwd"] !== "string" || !status["cwd"].startsWith(home)) continue;
+    const steps = Array.isArray(status["steps"]) ? (status["steps"] as Record<string, unknown>[]).map((one) => ({ status: one["status"], error: one["error"], exitCode: one["exitCode"] })) : [];
+    lines.push(`${id} status: ${JSON.stringify({ mode: status["mode"], state: status["state"], error: status["error"], exitCode: status["exitCode"], steps })}`);
+    lines.push(`${id} exit: ${tail(join(dir, id, "process-terminal.json")).replace(/\s+/g, " ")}`);
+    for (const log of readdirSync(join(dir, id)).filter((one) => one.endsWith(".log"))) { const last = tail(join(dir, id, log)); if (last !== "") lines.push(`${id} ${log}:\n${last}`); }
+  }
+  return said(lines.join("\n"));
+}
+
 /** ▶ on the row, then what cx was given once the run has ended and its result has had time to arrive. */
 async function pressRun(pi: Pi, settle: (calls: number) => boolean) {
   const calls = pi.faux.state.callCount;
   const history = join(schedulesDir(pi.cwd), "buy-box-check", "history.json");
   expect(await call(pi, "helper run buy-box-check")).toBe("handled");
   const run = await until(() => {
-    try { const one = (JSON.parse(readFileSync(history, "utf8")) as { runs: { state: string }[] }).runs[0]; return one !== undefined && one.state !== "running" ? one : undefined; } catch { return undefined; }
+    try { const one = (JSON.parse(readFileSync(history, "utf8")) as { runs: (Record<string, unknown> & { state: string })[] }).runs[0]; return one !== undefined && one.state !== "running" ? one : undefined; } catch { return undefined; }
   }, "the run's end", 60_000);
+  if (run.state !== "completed") throw new Error(`The helper's run ended ${run.state}.\n${helperRecord(pi, run)}`);
   await until(() => (settle(pi.faux.state.callCount - calls) ? true : undefined), "cx as the run leaves it", 10_000);
   await new Promise((done) => setTimeout(done, 1500));
   await pi.session.agent.waitForIdle?.();
