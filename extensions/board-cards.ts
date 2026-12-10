@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { isProjectTrusted, loadPiSettings, resolveHome } from "@amaster.ai/pi-shared/settings";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -36,6 +36,8 @@ export type Card = {
   readonly last?: { readonly status: "running" | "success" | "error"; readonly at: string };
   /** What the scheduler keeps of the task's history (at most 25, the oldest first): each run, pause and resume, with when it began. */
   readonly runs: readonly Run[];
+  /** On the organisation's board: the person whose conversation holds the task, by the id their board is keyed by. */
+  readonly owner?: string;
 };
 export type Run = { readonly status: "running" | "success" | "error" | "paused" | "resumed"; readonly at: string };
 
@@ -43,6 +45,9 @@ export type Run = { readonly status: "running" | "success" | "error" | "paused" 
 export const conversationKey = (sessionId: string): string => createHash("sha256").update(sessionId).digest("hex");
 /** The task file the scheduler of this conversation holds, by the scheduler's own name for it. */
 export const tasksFile = (dataDir: string, sessionId: string): string => join(dataDir, `tasks-${conversationKey(sessionId)}.json`);
+
+/** The package's own record of which of this conversation's tasks are the organisation's: their ids, beside the conversation's task file. */
+export const movedFile = (dataDir: string, sessionId: string): string => join(dataDir, `cx-schedule-org-${conversationKey(sessionId)}.json`);
 
 /** Where the scheduler keeps its task files: its own `pi-scheduler.dataDir` setting, read as the scheduler reads it, else its default. */
 export function dataDirOf(cwd: string, projectTrusted: boolean): string {
@@ -61,6 +66,22 @@ export function personDir(cwd: string, facts: string | undefined = process.env[P
     return undefined;
   }
   return people.length === 1 && PERSON.test(people[0]!) ? join(cwd, "board", people[0]!) : undefined;
+}
+
+/** The organisation's board, where the computer names one on a line of its own after the person's (`CX_PERSON_FACTS`); else none. */
+export function organisationDir(facts: string | undefined = process.env[PERSON_FACTS]): string | undefined {
+  const named = facts === undefined ? undefined : /^They are a member of an organization, .*?its directory is (.+?)\/?\.\s*$/m.exec(facts)?.[1];
+  return named === undefined || named.trim() === "" ? undefined : named.trim();
+}
+
+/** The ids the record holds; none where it is missing or does not read as the package writes it. */
+export function readMoved(file: string): ReadonlySet<string> {
+  try {
+    const ids = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    return new Set(Array.isArray(ids) ? ids.filter((one): one is string => typeof one === "string" && ID.test(one)) : []);
+  } catch {
+    return new Set();
+  }
 }
 
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
@@ -103,6 +124,7 @@ export function cardText(card: Card): string {
   if (card.next !== undefined) facts.push(["next", card.next]);
   if (card.last !== undefined) facts.push(["last", card.last]);
   facts.push(["runs", card.runs]);
+  if (card.owner !== undefined) facts.push(["owner", card.owner]);
   return `---\n${facts.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n`;
 }
 
@@ -122,22 +144,66 @@ const write = (dir: string, file: string, body: string): void => {
   renameSync(part, join(dir, file));
 };
 
-/**
- * Writes the tab's cards as this conversation's task file stands: a card whose words changed is written whole, one whose task is not
- * in the file is removed. No other task file is read; the tab's files that are not the package's cards are left alone.
- */
-export function mirror(tasks: string, person: string): void {
-  const dir = join(person, TAB);
+const ownerOf = (body: string): string | undefined => {
+  const line = /^owner: (.*)$/m.exec(/^---\r?\n([\s\S]*?)\r?\n---/.exec(body)?.[1] ?? "")?.[1];
+  try { const owner = line === undefined ? undefined : (JSON.parse(line) as unknown); return typeof owner === "string" ? owner : undefined; } catch { return undefined; }
+};
+
+/** Writes one tab's cards: a card whose words changed is written whole; a card of the package's that `mine` holds and is not wanted is removed. */
+function keep(dir: string, wanted: ReadonlyMap<string, string>, mine: (body: string) => boolean): void {
   mkdirSync(dir, { recursive: true });
-  const wanted = new Map(readTasks(tasks).flatMap((task) => cardOf(task) ?? []).map((card) => [card.file, cardText(card)]));
   for (const file of readdirSync(dir)) {
-    if (file.startsWith(PREFIX) && file.endsWith(".md") && !wanted.has(file)) rmSync(join(dir, file), { force: true });
+    if (!file.startsWith(PREFIX) || !file.endsWith(".md") || wanted.has(file)) continue;
+    let body: string;
+    try { body = readFileSync(join(dir, file), "utf8"); } catch { continue; }
+    if (mine(body)) rmSync(join(dir, file), { force: true });
   }
   for (const [file, body] of wanted) {
     let now: string | undefined;
     try { now = readFileSync(join(dir, file), "utf8"); } catch { now = undefined; }
     if (now !== body) write(dir, file, body);
   }
+}
+
+/**
+ * Writes the tabs' cards as this conversation's task file stands. A task the package's record gives the organisation is drawn on the
+ * organisation's 后台任务 with `owner`, the person's board id; every other task on the person's own. The organisation's tab is written
+ * first: where it cannot be, the person's own is left as it was, so a moved task's card leaves it only once the organisation's stands.
+ * On the person's own tab a card whose task is not wanted there is removed; on the organisation's, only a card whose `owner` is this
+ * person. No other task file is read; the tabs' files that are not the package's cards are left alone.
+ */
+export function mirror(tasks: string, person: string, organisation?: { readonly dir: string; readonly moved: string }): void {
+  const moved = organisation === undefined ? new Set<string>() : readMoved(organisation.moved);
+  const all = readTasks(tasks).flatMap((task) => cardOf(task) ?? []);
+  const me = basename(person);
+  if (organisation !== undefined) keep(join(organisation.dir, TAB), new Map(all.filter((card) => moved.has(card.id)).map((card) => [card.file, cardText({ ...card, owner: me })])), (body) => ownerOf(body) === me);
+  keep(join(person, TAB), new Map(all.filter((card) => !moved.has(card.id)).map((card) => [card.file, cardText(card)])), () => true);
+}
+
+/**
+ * `move <id>`: gives a task of this conversation to the organisation. Its card is written on the organisation's 后台任务 first; only once
+ * it stands is the move recorded and the tabs written again, the person's own card going. Refused by an error notice, as the scheduler
+ * refuses: where the person is not a member of an organisation, where the conversation holds no such task, and where the organisation's
+ * board does not take the card or the record is not written, the task then left on the person's own board.
+ */
+export function move(dataDir: string, sessionId: string, id: string, person: string | undefined): string | undefined {
+  const org = organisationDir();
+  if (org === undefined || person === undefined) return "Not a member of an organisation.";
+  const tasks = tasksFile(dataDir, sessionId);
+  const card = readTasks(tasks).flatMap((task) => (task?.id === id ? cardOf(task) ?? [] : []))[0];
+  if (card === undefined) return `Task not found: ${id}`;
+  const file = movedFile(dataDir, sessionId);
+  try {
+    const dir = join(org, TAB);
+    mkdirSync(dir, { recursive: true });
+    write(dir, card.file, cardText({ ...card, owner: basename(person) }));
+    const ids = readMoved(file);
+    if (!ids.has(id)) write(dataDir, basename(file), JSON.stringify([...ids, id]));
+  } catch {
+    return "The organisation's board did not take the task.";
+  }
+  try { mirror(tasks, person, { dir: org, moved: file }); } catch { /* the organisation's card stands; the person's own goes at the next change */ }
+  return undefined;
 }
 
 /**
@@ -154,9 +220,12 @@ export function boardCards(pi: ExtensionAPI): void {
     const person = personDir(ctx.cwd);
     if (person === undefined) return;
     const dataDir = dataDirOf(ctx.cwd, isProjectTrusted(ctx));
-    const tasks = tasksFile(dataDir, ctx.sessionManager.getSessionId());
+    const session = ctx.sessionManager.getSessionId();
+    const tasks = tasksFile(dataDir, session);
+    const org = organisationDir();
+    const organisation = org === undefined ? undefined : { dir: org, moved: movedFile(dataDir, session) };
     mkdirSync(dataDir, { recursive: true });
-    const follow = (): void => { try { mirror(tasks, person); } catch { /* mended at the next change */ } };
+    const follow = (): void => { try { mirror(tasks, person, organisation); } catch { /* mended at the next change */ } };
     try {
       const made = watch(dataDir, follow);
       made.on("error", () => { made.close(); });
@@ -166,16 +235,25 @@ export function boardCards(pi: ExtensionAPI): void {
   });
   pi.on("session_shutdown", end);
   pi.registerCommand(COMMAND, {
-    description: "Board keys for scheduled tasks. Subcommand: sync, which writes the 后台任务 cards as the task file stands now.",
+    description: "Board keys for scheduled tasks. Subcommands: move <task-id>, to the organisation's board; sync, which writes the 后台任务 cards as the task file stands now.",
     handler: async (args, ctx) => {
-      if (args.trim() !== "sync") { ctx.ui.notify(`Usage: /${COMMAND} sync`, "error"); return; }
-      const person = personDir(ctx.cwd);
-      if (person === undefined) { ctx.ui.notify("No board for this conversation.", "error"); return; }
-      try {
-        mirror(tasksFile(dataDirOf(ctx.cwd, isProjectTrusted(ctx)), ctx.sessionManager.getSessionId()), person);
-      } catch {
-        ctx.ui.notify("The cards were not written.", "error");
+      const [verb, id, ...more] = args.trim().split(/\s+/);
+      const dataDir = dataDirOf(ctx.cwd, isProjectTrusted(ctx));
+      const session = ctx.sessionManager.getSessionId();
+      if (verb === "sync" && id === undefined) {
+        const person = personDir(ctx.cwd);
+        if (person === undefined) { ctx.ui.notify("No board for this conversation.", "error"); return; }
+        const org = organisationDir();
+        try {
+          mirror(tasksFile(dataDir, session), person, org === undefined ? undefined : { dir: org, moved: movedFile(dataDir, session) });
+        } catch {
+          ctx.ui.notify("The cards were not written.", "error");
+        }
+        return;
       }
+      if (verb !== "move" || id === undefined || more.length > 0 || !ID.test(id)) { ctx.ui.notify(`Usage: /${COMMAND} move <task-id> | sync`, "error"); return; }
+      const refused = move(dataDir, session, id, personDir(ctx.cwd));
+      ctx.ui.notify(refused ?? `Moved: ${id}`, refused === undefined ? "info" : "error");
     },
   });
 }

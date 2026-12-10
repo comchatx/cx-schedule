@@ -17,7 +17,7 @@ const card = (id: string, more: Partial<Card> = {}): Card => ({
 });
 
 /** The page as the board loads it, the board's bridge stood in for: the tab's files, listed and read, the commands it calls, and what it hears. */
-function page(files: Card[], locale: "zh" | "en" = "zh", extra: Record<string, string> = {}, commands = true) {
+function page(files: Card[], locale: "zh" | "en" = "zh", extra: Record<string, string> = {}, commands = true, context: Record<string, unknown> = {}) {
   const window = new Window({ url: "https://pages.invalid/", settings: { disableJavaScriptEvaluation: true } });
   windows.push(window);
   const html = readFileSync(join(ROOT, "page", "tasks.html"), "utf8");
@@ -38,15 +38,15 @@ function page(files: Card[], locale: "zh" | "en" = "zh", extra: Record<string, s
   const synced: string[] = [];
   const sync = { next: (): Promise<string> => Promise.resolve("handled") };
   const cxBoard: Record<string, unknown> = {
-    context: { locale },
+    context: { locale, ...context },
     on: (name: string, listener: () => void) => { heard.set(name, [...(heard.get(name) ?? []), listener]); },
     list: async () => [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })),
     read: async (file: string) => { const one = store.get(file); if (one === undefined) throw new Error("missing"); return one.text; },
     write: async (file: string) => { written.push(file); throw new Error("not this page's"); },
   };
-  if (commands) cxBoard["command"] = (name: string, text: string) => {
-    if (name === "cx-background") { synced.push(text); return sync.next(); }
-    called.push(`${name} ${text}`);
+  if (commands) cxBoard["command"] = (name: string, text: string, options?: { person?: string }) => {
+    if (name === "cx-background" && text === "sync") { synced.push(`${text}${options === undefined ? "" : ` ${JSON.stringify(options)}`}`); return sync.next(); }
+    called.push(`${name} ${text}${options === undefined ? "" : ` ${JSON.stringify(options)}`}`);
     return answer.next();
   };
   Object.assign(window, { cxBoard });
@@ -413,6 +413,85 @@ it("a task that is off has no ▶, its × and its runs still there", async () =>
   expect([...p.row("off").querySelectorAll(".tk-keys [data-act]")].map((one) => one.getAttribute("data-act"))).toEqual(["switch", "delete"]);
 });
 
+const PEOPLE = [{ person: "acct-li", name: "李娜", letter: "李" }, { person: "acct-wang", name: "Wang Wei", letter: "W" }];
+const ORG = { person: "acct-wang", people: PEOPLE, organization: { letter: "A" } };
+
+it("on one's own board, in an organisation, the move key stands before ▶: the organisation's letter; answered, the row leaves and the keyboard goes on", async () => {
+  const p = page([card("one", { name: "价格检查", next: at(3, 11) }), card("two", { name: "评论", next: at(3, 12) })], "zh", {}, true, { ...ORG, board: "own" });
+  await settle();
+  const keys = (id: string) => [...p.row(id).querySelectorAll(".tk-keys [data-act]")].map((one) => one.getAttribute("data-act"));
+  expect(keys("one")).toEqual(["move", "run", "switch", "delete"]);
+  const move = p.row("one").querySelector('[data-act="move"]')!;
+  expect([move.getAttribute("title"), move.getAttribute("aria-label"), move.querySelector(".tk-org")?.textContent]).toEqual(["移到组织看板", "移到组织看板“价格检查”", "A"]);
+  expect(p.row("one").querySelector(".tk-person")).toBeNull();
+  const out = held(p);
+  (move as unknown as { focus(): void; click(): void }).focus();
+  (move as unknown as { click(): void }).click();
+  await settle();
+  expect(p.called).toEqual(["cx-background move one"]);
+  expect(p.row("one")).not.toBeNull();
+  expect(await p.said()).toBe("");
+  out[0]!.resolve("handled");
+  await settle();
+  expect(p.document.getElementById("schedule-one.md")).toBeNull();
+  expect(await p.said()).toBe("已移到组织看板");
+  expect(p.document.activeElement).toBe(p.row("two").querySelector('[data-act="move"]'));
+  // Refused, the row stays and main's line alone is said.
+  p.answer.next = () => Promise.reject(new Error("command_error: Not a member of an organisation."));
+  (p.row("two").querySelector('[data-act="move"]') as unknown as { click(): void }).click();
+  await settle();
+  expect(p.row("two")).not.toBeNull();
+  expect(await p.said()).toBe("没有成功，请重试。");
+});
+
+it("no move key where the board is the organisation's, where it says no organisation, or where it does not say which board it is", async () => {
+  for (const context of [{ ...ORG, board: "organization" }, { person: "acct-wang", people: [PEOPLE[1]], board: "own" }, { person: "acct-wang", people: PEOPLE, organization: { letter: "A" } }]) {
+    const p = page([card("one")], "zh", {}, true, context);
+    await settle();
+    expect(p.row("one").querySelector('[data-act="move"]')).toBeNull();
+  }
+});
+
+it("on the organisation's board a row carries its maker's letter, and ▶, the switch and × act on the maker's task: the presses name its owner", async () => {
+  const p = page([card("li", { name: "Buy Box 检查", owner: "acct-li" }), card("wang", { name: "评论", owner: "acct-wang", next: at(5, 9) }), card("gone", { name: "旧任务", owner: "acct-left", next: at(6, 9) })],
+    "zh", {}, true, { ...ORG, board: "organization" });
+  await settle();
+  const mark = (id: string) => p.row(id).querySelector(".tk-person");
+  expect([mark("li")?.textContent, mark("li")?.getAttribute("title"), mark("li")?.getAttribute("aria-label")]).toEqual(["李", "由李娜创建", "由李娜创建"]);
+  expect([mark("wang")?.textContent, mark("wang")?.getAttribute("title")]).toEqual(["W", "由 Wang Wei 创建"]);
+  // A maker the board does not name has no mark; the row is still the task's.
+  expect(mark("gone")).toBeNull();
+  expect([...p.row("li").querySelectorAll(".tk-keys > *")].map((one) => one.getAttribute("data-act") ?? one.className)).toEqual(["tk-person", "run", "switch", "delete"]);
+  p.key("li", "run")!.click();
+  await settle();
+  // The run's card, once the owner's mirror writes it, lets the row take its next press.
+  await p.change(card("li", { name: "Buy Box 检查", owner: "acct-li", last: { status: "success", at: at(3, 10) } }));
+  p.key("li", "switch")!.click();
+  await settle();
+  (p.row("wang").querySelector('[data-act="delete"]') as unknown as { click(): void }).click();
+  await settle();
+  (p.row("wang").querySelector('[data-act="delete-yes"]') as unknown as { click(): void }).click();
+  await settle();
+  expect(p.called).toEqual(['cron run li {"person":"acct-li"}', 'cron disable li {"person":"acct-li"}', 'cron delete wang {"person":"acct-wang"}']);
+  // Each press's sync runs on the pi that wrote the card: the owner's.
+  expect(p.synced).toEqual(['sync {"person":"acct-li"}', 'sync {"person":"acct-li"}', 'sync {"person":"acct-wang"}']);
+});
+
+it("the maker's mark in English; a card with an owner is drawn on the organisation's board alone: on one's own, or where the board does not say which it is, its row is left out", async () => {
+  const en = page([card("li", { name: "Buy Box check", owner: "acct-li" })], "en", {}, true, { ...ORG, board: "organization" });
+  await settle();
+  expect(en.row("li").querySelector(".tk-person")?.getAttribute("title")).toBe("Created by 李娜");
+  for (const context of [{ ...ORG, board: "own" }, {}, { person: "acct-wang", people: PEOPLE, organization: { letter: "A" } }]) {
+    const p = page([card("li", { owner: "acct-li" }), card("mine", { name: "评论" })], "zh", {}, true, context);
+    await settle();
+    expect(p.document.getElementById("schedule-li.md")).toBeNull();
+    expect(rows(p.document).map((one) => one[0])).toEqual(["评论"]);
+    p.key("mine", "run")!.click();
+    await settle();
+    expect(p.called).toEqual(["cron run mine"]);
+  }
+});
+
 it("answered, a press draws the row as its card now stands, with no word from the board that its files changed", async () => {
   const p = page([card("one", { name: "每分钟回复 OK", schedule: { type: "interval", expr: "1m" }, next: at(3, 10, 1) })]);
   await settle();
@@ -545,4 +624,16 @@ it("a refused sync is said with main's line, and the row is drawn as the read fi
   p.key("one", "switch")!.click();
   await settle();
   expect(p.called).toEqual(["cron disable one", "cron disable one"]);
+});
+
+it("a maker with no display name is named by the mark's letter, in both languages: never undefined, never empty", async () => {
+  for (const [locale, said] of [["zh", "由 S 创建"], ["en", "Created by S"]] as const) {
+    const p = page([card("s", { name: "价格检查", owner: "acct-s" }), card("blank", { name: "评论", owner: "acct-blank" })], locale, {}, true,
+      { ...ORG, people: [...PEOPLE, { person: "acct-s", letter: "S" }, { person: "acct-blank", name: " ", letter: "B" }], board: "organization" });
+    await settle();
+    const mark = p.row("s").querySelector(".tk-person")!;
+    expect([mark.textContent, mark.getAttribute("title"), mark.getAttribute("aria-label")]).toEqual(["S", said, said]);
+    const blank = p.row("blank").querySelector(".tk-person")!;
+    expect(blank.getAttribute("aria-label")).toBe(locale === "zh" ? "由 B 创建" : "Created by B");
+  }
 });

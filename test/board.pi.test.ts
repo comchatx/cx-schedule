@@ -1,4 +1,5 @@
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
+import { chmodSync, existsSync } from "node:fs";
 import { expect, it } from "vitest";
 import { boardCards } from "../extensions/board-cards.js";
 import { box, until, users } from "./box.js";
@@ -106,12 +107,45 @@ it("one run, then the same conversation reloaded: the task runs once, and nothin
   }
 }, 30_000);
 
-/** `/cx-background <text>` as the board calls it, answered as pi answers a prompt. */
+/** The move key's call as it reaches pi, as the board hands any command. */
 async function background(pi: Awaited<ReturnType<typeof box>>, text: string): Promise<string | undefined> {
   let disposition: string | undefined;
   await pi.session.prompt(`/cx-background ${text}`, { streamingBehavior: "steer", source: "rpc", preflightResult: (one: string) => { disposition = one; } } as never);
   return disposition;
 }
+
+it("move gives a task to the organisation: its card leaves the person's own tab for the organisation's, with its owner, and the scheduler still runs it", async () => {
+  const pi = await box([boardCards], (one) => one, true);
+  try {
+    const [file, , id] = await withTask(pi);
+    const calls = pi.faux.state.callCount;
+    expect(await background(pi, `move ${id}`)).toBe("handled");
+    const there = await until(() => pi.orgCards()[file], "the card on the organisation's board");
+    expect(there).toContain('\nowner: "seller"\n');
+    await until(() => (pi.cards()[file] === undefined ? true : undefined), "the card gone from the person's own");
+    expect(pi.notices.at(-1)).toBe(`Moved: ${id}`);
+    // A press from the organisation's board runs on this pi, where the task lives.
+    pi.faux.setResponses([fauxAssistantMessage([fauxText("$19.99.")])]);
+    expect(await call(pi, `run ${id}`)).toBe("handled");
+    await until(() => (pi.orgCards()[file]?.includes('"status":"success"') ? true : undefined), "the run on the organisation's card");
+    expect(pi.faux.state.callCount).toBe(calls + 1);
+    expect(users(pi.session).filter((one) => one.startsWith("/"))).toEqual([]);
+  } finally {
+    await pi.close();
+  }
+}, 30_000);
+
+it("move in no organisation is refused by an error notice, and the card stays", async () => {
+  const pi = await box([boardCards]);
+  try {
+    const [file, , id] = await withTask(pi);
+    expect(await background(pi, `move ${id}`)).toBe("handled");
+    expect(pi.errors).toEqual(["Not a member of an organisation."]);
+    expect(pi.cards()[file]).toBeDefined();
+  } finally {
+    await pi.close();
+  }
+}, 30_000);
 
 it("sync answers once the cards stand as the scheduler's file does: read at its answer, the card is the press's, a press that changed nothing as well", async () => {
   const pi = await box([boardCards]);
@@ -130,8 +164,28 @@ it("sync answers once the cards stand as the scheduler's file does: read at its 
     expect(await background(pi, "sync")).toBe("handled");
     expect(pi.cards()[file]).toBeUndefined();
     expect(await background(pi, "nothing")).toBe("handled");
-    expect(pi.errors).toEqual(["Usage: /cx-background sync"]);
+    expect(pi.errors).toEqual(["Usage: /cx-background move <task-id> | sync"]);
   } finally {
+    await pi.close();
+  }
+}, 30_000);
+
+it("move where the organisation's board does not take the card is refused by an error notice: no Moved, and the card stays on the person's own", async () => {
+  const pi = await box([boardCards], (one) => one, true);
+  try {
+    // The organisation's 后台任务 takes no file: the mirror made it at the session's start, and it is now read-only.
+    await until(() => (existsSync(pi.orgTab) ? true : undefined), "the organisation's tab");
+    chmodSync(pi.orgTab, 0o500);
+    const [file, , id] = await withTask(pi);
+    expect(await background(pi, `move ${id}`)).toBe("handled");
+    expect(pi.errors).toEqual(["The organisation's board did not take the task."]);
+    expect(pi.notices.some((one) => one.startsWith("Moved:"))).toBe(false);
+    expect(pi.cards()[file]).toBeDefined();
+    expect(await background(pi, `move ${id}`)).toBe("handled");
+    expect(pi.errors).toHaveLength(2);
+    expect(pi.cards()[file]).toBeDefined();
+  } finally {
+    chmodSync(pi.orgTab, 0o700);
     await pi.close();
   }
 }, 30_000);
