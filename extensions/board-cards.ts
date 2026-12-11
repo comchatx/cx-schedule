@@ -7,7 +7,7 @@ import { takeIn } from "./take-in.js";
 
 /** The board's tab the package's page is declared for (`package.json`, `comchatx.board`). */
 export const TAB = "background-tasks";
-/** The tab's folder before 0.9.0, taken in at each session start while one is there. */
+/** The tab's folder before 0.8.0, taken in at each session start while one is there. */
 export const OLD_TAB = "后台任务";
 /** The environment the computer hands each person's pi, naming that person's board. */
 export const PERSON_FACTS = "CX_PERSON_FACTS";
@@ -210,7 +210,7 @@ export function move(dataDir: string, sessionId: string, id: string, person: str
 }
 
 /**
- * What the folder's name before 0.9.0 left, taken in: the person's old tab and the organisation's, each into the tab, before the mirror
+ * What the folder's name before 0.8.0 left, taken in: the person's old tab and the organisation's, each into the tab, before the mirror
  * writes. The old folder's cards come in with the rest and the mirror then writes the tab as the task file stands, so a card of the
  * package's that came in under a second name is removed as any card not wanted is; a file of the seller's comes in under its own name, or
  * `-2` where the tab holds that name already. It looks and acts at each session start, with nothing recording that it ran.
