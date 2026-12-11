@@ -116,6 +116,33 @@ function held(p: ReturnType<typeof page>) {
   return out;
 }
 
+it("a run in a named helper is drawn as the helper stands: waiting in its line or at work as a run not yet ended, not ✓; ✓ once it has ended", async () => {
+  const handed = at(3, 9, 0);
+  const named = (id: string, helper: Card["helper"]) => card(id, { name: id, runner: "buy-box", last: { status: "success", at: handed }, ...(helper === undefined ? {} : { helper }) });
+  const p = page([
+    named("guard-a", { state: "running", started: at(3, 9, 0) }),
+    named("guard-b", { state: "waiting", since: at(3, 9, 0) }),
+    named("guard-c", { state: "waiting", since: at(3, 9, 0) }),
+  ]);
+  await settle();
+  // The scheduler says all three were run; the rows say none has ended.
+  expect(rows(p.document).map((one) => [one[0], one[1], one[3], one[4]])).toEqual([
+    ["guard-a", "running", ["now", "todo"], false], ["guard-b", "running", ["now", "todo"], false], ["guard-c", "running", ["now", "todo"], false],
+  ]);
+  await p.change(named("guard-a", { state: "done", started: at(3, 9, 0), ended: at(3, 9, 2) }));
+  await p.change(named("guard-b", { state: "running", started: at(3, 9, 2) }));
+  expect(rows(p.document).map((one) => [one[0], one[1], one[3]])).toEqual([
+    ["guard-a", "waiting", ["done", "todo"]], ["guard-b", "running", ["now", "todo"]], ["guard-c", "running", ["now", "todo"]],
+  ]);
+  expect(p.row("guard-a").textContent).toContain("09:02");
+  await p.change(named("guard-c", { state: "failed", started: at(3, 9, 4), ended: at(3, 9, 5) }));
+  expect(p.row("guard-c").getAttribute("data-state")).toBe("failed");
+  // A task cx runs itself, or one no helper's state was heard for, is drawn as the scheduler recorded it.
+  await p.change(named("guard-b", undefined));
+  expect(p.row("guard-b").getAttribute("data-state")).toBe("waiting");
+  expect(rows(p.document).find((one) => one[0] === "guard-b")![3]).toEqual(["done", "todo"]);
+});
+
 it("▶ calls the scheduler's own /cron run with the task's id and turns while pi has it; handled, the package's sync, then the row as the tab reads it, and the card says the rest", async () => {
   const p = page([card("weekday", { name: "价格检查" })]);
   await settle();

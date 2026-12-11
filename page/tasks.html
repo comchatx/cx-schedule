@@ -178,7 +178,17 @@
       try { facts[line.slice(0, at)] = JSON.parse(line.slice(at + 2)); } catch { facts[line.slice(0, at)] = line.slice(at + 2); }
     }
     if (facts.kind !== "task" || facts.type !== "schedule") return undefined;
-    const last = facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at) } : undefined;
+    const scheduled = facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at) } : undefined;
+    // A run handed to a named helper is recorded done by the scheduler at once: the row says what the helper did with it. Waiting in its
+    // line or at work, it is drawn as a run not yet ended; at its end, done or failed at that time; else as the scheduler recorded it.
+    const helper = facts.helper && typeof facts.helper === "object" ? facts.helper : undefined;
+    const HELD = { waiting: "since", running: "started" };
+    const ENDED = { done: "success", failed: "error", timeout: "error", "not-started": "error" };
+    const last = helper !== undefined && HELD[helper.state] !== undefined && time(helper[HELD[helper.state]]) !== undefined
+      ? { status: "running", at: time(helper[HELD[helper.state]]) }
+      : helper !== undefined && ENDED[helper.state] !== undefined && time(helper.ended ?? helper.at) !== undefined
+        ? { status: ENDED[helper.state], at: time(helper.ended ?? helper.at) }
+        : scheduled;
     // A key acts on the task its file names: the card's own id must agree with the name, or the row has no keys.
     const named = /^schedule-([A-Za-z0-9_-]{1,80})\.md$/.exec(file)?.[1];
     return ({ file, type: "schedule", id: named, agrees: named !== undefined && facts.id === named,
