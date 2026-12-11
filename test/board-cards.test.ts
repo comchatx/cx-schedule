@@ -81,6 +81,20 @@ it("carries beside the scheduler's last what the named helper did with the run: 
   expect(cardOf(named)).not.toHaveProperty("helper");
 });
 
+it("a named task's runs leave out the handoffs the scheduler records while its occurrence still waits or works: one occurrence, one run", () => {
+  const first = "2026-12-11T09:00:00.000Z", second = "2026-12-11T10:00:00.000Z", after = "2026-12-11T11:00:00.000Z";
+  const history = [{ id: "1", status: "success", message: "Run completed", createdAt: first }, { id: "2", status: "success", message: "Run completed", createdAt: second }];
+  const named = task({ prompt: "helper: buy-box\nCheck.", lastStatus: "success", lastRunAt: second, runHistory: history });
+  const since = "2026-12-11T09:00:00.010Z";
+  expect(cardOf(named, { state: "running", since, started: "2026-12-11T09:00:01.000Z" })!.runs).toEqual([{ status: "success", at: first }]);
+  expect(cardOf(named, { state: "done", since, started: "2026-12-11T09:00:01.000Z", ended: "2026-12-11T10:30:00.000Z" })!.runs).toEqual([{ status: "success", at: first }]);
+  // A run recorded after the occurrence ended is the next occurrence's, and stays.
+  const later = task({ prompt: "helper: buy-box\nCheck.", runHistory: [...history, { id: "3", status: "success", message: "Run completed", createdAt: after }] });
+  expect(cardOf(later, { state: "done", since, started: "2026-12-11T09:00:01.000Z", ended: "2026-12-11T10:30:00.000Z" })!.runs.map((one) => one.at)).toEqual([first, after]);
+  // A task cx runs itself keeps every run.
+  expect(cardOf(task({ runHistory: history }), { state: "running", since })!.runs).toHaveLength(2);
+});
+
 it("carries the task's history as the scheduler keeps it, each entry's status and start, the oldest first; an entry it would not write is left out", () => {
   const history = [
     { id: "1", status: "success", message: "Run completed", createdAt: "2026-12-01T08:30:00.000Z", sessionId: "s" },

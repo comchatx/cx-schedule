@@ -8,7 +8,7 @@ Some things you can ask:
 
 ## When jobs run
 
-Jobs run only while cx's computer is on, that is, while you use cx or after you set Switch off when idle to Never in Settings › cx's computer. If cx's computer is off when a job falls due, the job doesn't run and doesn't switch it on, and the missed run isn't made up once it's back on. A job set to run once never runs if it's missed. Jobs stay after cx's computer switches off.
+Jobs run only while cx's computer is on, that is, while you use cx or after you set Switch off when idle to Never in Settings › cx's computer. If cx's computer is off when a job falls due, the job doesn't run and doesn't switch it on, and the missed run isn't made up once it's back on. A job set to run once never runs if it's missed. A job whose last run hasn't finished isn't started again when it falls due. Jobs stay after cx's computer switches off.
 
 ## What it costs
 

@@ -152,7 +152,9 @@ function line() {
         const request = data as Record<string, unknown>;
         request["taken"] = true;
         const key = String(request["key"]);
-        if (running === undefined) take(key); else { waiting.push(key); say(key, "waiting", Date.now()); }
+        // One occurrence of a task at a time, as cx-subagents keeps it: one waiting or at work stands, and nothing new is said.
+        if (running?.key === key || waiting.includes(key)) return;
+        if (running === undefined) { say(key, "waiting", Date.now()); take(key); } else { waiting.push(key); say(key, "waiting", Date.now()); }
       });
     },
     finish: (): void => { const ended = running!; running = undefined; say(ended.key, "done", Date.now(), ended.started); const next = waiting.shift(); if (next !== undefined) take(next); },
@@ -187,6 +189,36 @@ it("three named runs due together: the mirror holds one running and two waiting 
     helper.finish();
     await until(() => (ids.every((id) => helperOf(id)?.state === "done") ? true : undefined), "all three done");
     expect(helperOf(ids[0]!)).toMatchObject({ state: "done", started: expect.any(String), ended: expect.any(String) });
+  } finally {
+    await pi.close();
+  }
+}, 30_000);
+
+it("the next due time of a task whose helper still works is one occurrence: the card keeps one run, the helper's state, and ✓ only at its end", async () => {
+  const helper = line();
+  const pi = await box([runNotice, boardCards, helper.extension]);
+  try {
+    pi.faux.setResponses([
+      fauxAssistantMessage([fauxToolCall("scheduler_create", { name: "Guard A", prompt: "helper: buy-box\nBuy Box check of B0A.", type: "interval", schedule: "1h" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxText("Set.")]),
+    ]);
+    await pi.session.prompt("guard B0A every hour");
+    const file = readdirSync(pi.data).find((one) => /^tasks-[0-9a-f]{64}\.json$/.test(one))!;
+    const id = (JSON.parse(readFileSync(join(pi.data, file), "utf8")) as { id: string }[])[0]!.id;
+    const fact = (key: string): unknown => { const line = new RegExp(`^${key}: (.+)$`, "m").exec(pi.cards()[`schedule-${id}.md`] ?? "")?.[1]; return line === undefined ? undefined : JSON.parse(line); };
+    const handed = (): number => (JSON.parse(readFileSync(join(pi.data, file), "utf8")) as { runHistory?: { status: string }[] }[])[0]!.runHistory?.filter((one) => one.status === "success").length ?? 0;
+    await pi.session.prompt(`/cron run ${id}`);
+    await until(() => (handed() === 1 && (fact("helper") as { state?: string } | undefined)?.state === "running" ? true : undefined), "the first run at work");
+    // The next due time, while the first still works: the scheduler records a second handoff; the card keeps one run.
+    await new Promise((done) => setTimeout(done, 1_200));
+    await pi.session.prompt(`/cron run ${id}`);
+    await until(() => (handed() === 2 ? true : undefined), "the second handoff recorded by the scheduler");
+    await new Promise((done) => setTimeout(done, 200));
+    expect((fact("runs") as unknown[]).length).toBe(1);
+    expect((fact("helper") as { state?: string }).state).toBe("running");
+    helper.finish();
+    await until(() => ((fact("helper") as { state?: string } | undefined)?.state === "done" ? true : undefined), "the run's end");
+    expect((fact("runs") as unknown[]).length).toBe(1);
   } finally {
     await pi.close();
   }

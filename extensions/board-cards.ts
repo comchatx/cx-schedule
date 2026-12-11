@@ -142,6 +142,17 @@ const runsOf = (task: Stored): Run[] => history(task).flatMap((one) => {
 });
 
 /** A task's card, or none where the stored task has no id a file can carry. */
+/**
+ * A task has one occurrence at a time: while it waits or works in its helper, cx-subagents starts no second one, but the scheduler still
+ * records a run at each due time. Those records, after the occurrence came due and before its run ended, are not runs and are left out.
+ */
+function ownRuns(runs: readonly Run[], helper: HelperRun | undefined): Run[] {
+  const from = helper?.since === undefined ? NaN : Date.parse(helper.since) + 1_000;
+  if (!Number.isFinite(from)) return [...runs];
+  const to = helper?.ended === undefined ? Infinity : Date.parse(helper.ended);
+  return runs.filter((one) => !((one.status === "success" || one.status === "running") && Date.parse(one.at) > from && Date.parse(one.at) <= to));
+}
+
 export function cardOf(task: Stored, helper?: HelperRun): Card | undefined {
   if (typeof task !== "object" || task === null || typeof task.id !== "string" || !ID.test(task.id)) return undefined;
   const named = namedHelper(task.prompt);
@@ -152,7 +163,7 @@ export function cardOf(task: Stored, helper?: HelperRun): Card | undefined {
   return {
     file: `${PREFIX}${task.id}.md`, id: task.id, name,
     schedule: { type: typeof task.type === "string" ? task.type : "", expr: typeof task.schedule === "string" ? task.schedule.trim() : "" },
-    enabled, runner: named?.agent ?? CX, ...(next === undefined ? {} : { next }), ...(last === undefined ? {} : { last }), runs: runsOf(task),
+    enabled, runner: named?.agent ?? CX, ...(next === undefined ? {} : { next }), ...(last === undefined ? {} : { last }), runs: named === undefined ? runsOf(task) : ownRuns(runsOf(task), helper),
     ...(named === undefined || helper === undefined ? {} : { helper }),
   };
 }
@@ -261,7 +272,9 @@ export function boardCards(pi: ExtensionAPI): void {
   pi.events.on(HELPER_STATE, (data) => {
     const said = helperRun(data);
     if (said === undefined) return;
-    helpers.set(said.key, said.run);
+    // One occurrence's states keep the time it came due; a new `waiting` is a new occurrence.
+    const before = helpers.get(said.key);
+    helpers.set(said.key, said.run.state === "waiting" || before?.since === undefined ? said.run : { ...said.run, since: before.since });
     follow?.();
   });
   pi.on("session_start", (_event, ctx) => {
