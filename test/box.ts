@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import taskScheduler from "@amaster.ai/pi-task-scheduler";
 import { fauxProvider } from "@earendil-works/pi-ai";
@@ -53,7 +53,18 @@ export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], w
   await session.bindExtensions({ uiContext: ui } as never);
   const tab = join(person, TAB);
   const cards = (): Record<string, string> => { try { return Object.fromEntries(readdirSync(tab).filter((one) => one.endsWith(".md")).map((one) => [one, readFileSync(join(tab, one), "utf8")])); } catch { return {}; } };
-  const close = async (): Promise<void> => { await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" } as never); session.dispose(); };
+  // The scheduler saves some of its records without waiting, a task's next time among them: a test ends once its writes have, so its
+  // folder is let go only when the task files have stood unchanged for a while.
+  const written = (): string => { try { return readdirSync(data).sort().map((one) => `${one}:${statSync(join(data, one)).mtimeMs}`).join(); } catch { return ""; } };
+  const settled = async (): Promise<void> => {
+    for (let last = written(), still = 0; still < 8; ) {
+      await new Promise((done) => setTimeout(done, 25));
+      const now = written();
+      still = now === last ? still + 1 : 0;
+      last = now;
+    }
+  };
+  const close = async (): Promise<void> => { await settled(); await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" } as never); session.dispose(); await settled(); };
   const orgTab = join(org, TAB);
   const orgCards = (): Record<string, string> => { try { return Object.fromEntries(readdirSync(orgTab).filter((one) => one.endsWith(".md")).map((one) => [one, readFileSync(join(orgTab, one), "utf8")])); } catch { return {}; } };
   return { session, faux, cards, orgCards, orgTab, tab, data, notices, errors, close };

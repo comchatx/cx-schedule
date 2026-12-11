@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-schedule",
-  "version": "0.7.0",
+  "version": "0.9.0",
   "description": "Lets cx do things for you at the times you set.",
   "license": "MIT",
   "author": "ComChatX",
@@ -37,7 +37,11 @@
     "section": "extensions",
     "order": 30,
     "builds": [
-      "@amaster.ai/pi-task-scheduler"
+      "@amaster.ai/pi-task-scheduler",
+      {
+        "on": "@comchatx/cx-subagents",
+        "need": "optional"
+      }
     ],
     "settings": {
       "pi-scheduler": {
@@ -98,19 +102,19 @@
   },
   "devDependencies": {
     "@amaster.ai/pi-task-scheduler": "0.1.45",
-    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.8.0",
     "@types/node": "26.2.0",
     "happy-dom": "21.0.4",
     "typescript": "7.0.2",
     "vitest": "4.1.11"
   },
   "overrides": {
-    "@earendil-works/pi-ai": "1.7.0",
-    "@earendil-works/pi-mcp": "1.7.0",
-    "@earendil-works/pi-tui": "1.7.0",
-    "@earendil-works/pi-codemode": "1.7.0",
-    "@earendil-works/pi-agent-core": "1.7.0",
-    "@earendil-works/pi-telemetry": "1.7.0"
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-mcp": "1.8.0",
+    "@earendil-works/pi-tui": "1.8.0",
+    "@earendil-works/pi-codemode": "1.8.0",
+    "@earendil-works/pi-agent-core": "1.8.0",
+    "@earendil-works/pi-telemetry": "1.8.0"
   },
   "dependencies": {
     "@amaster.ai/pi-shared": "0.1.45"

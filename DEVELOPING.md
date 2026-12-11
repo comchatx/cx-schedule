@@ -9,6 +9,7 @@ It is one skill, a page on the board with the extension that writes the page's c
 ## What it needs
 
 - **Its manifest names the scheduler as required.** The `comchatx` field's `builds` lists `@amaster.ai/pi-task-scheduler`: the Plugins page shows it under Plugins it uses, installs it with this package where it is missing, and uses the seller's own copy where there is one, so either order ends with one copy.
+- **Its manifest names the helpers plugin as optional.** `builds` lists `@comchatx/cx-subagents` with `need: "optional"`: with it, a task whose prompt names a helper runs in that helper (see *A run in a named helper*); without it, that task runs as a turn of cx's, as every task does.
 - **cx knows it is installed by its tools.** The scheduler ships no skill, so the skill's description says that where no `scheduler_*` tool is there it is not installed, and that the seller installs it in Plugins.
 - **The tasks live in the seller's tree.** The scheduler keeps its tasks in `<agent directory>/data` unless its own `pi-scheduler.dataDir` setting says otherwise, and a box makes the agent directory afresh at each start. The ComChatX box sets that option to `/tenant/.pi/pi-scheduler` at each start; its repository's `src/sandbox/steward/task-store.test.ts` runs the pinned pi with the scheduler and a stand-in of this package, installed in either order, and checks that a task fires after a stop and a start on a fresh agent directory, from one copy.
 
@@ -22,7 +23,7 @@ The tab 后台任务 is declared in `comchatx.board` and drawn by `page/tasks.ht
 
 **The cards**
 - **One truth: this conversation's file.** A card is a view of the one task file the scheduler of this pi's conversation holds: `tasks-<sha256 of the conversation's id>.json` in the directory its `pi-scheduler.dataDir` setting names. The extension finds it by the scheduler's own name for it and its own reader (`@amaster.ai/pi-shared/settings`). It lists no directory and reads no other task file. In an organisation the directory is the tree's, so a member's board shows only what that member's open conversation scheduled. The extension keeps no record of its own.
-- **What a card carries.** Only what the signed sheet draws: the name (else the prompt's first line), the type and the schedule as stored, whether it is on, the next run, the last run's result, and `runs`: the task's `runHistory` as the scheduler keeps it (at most 25, the oldest first), each entry's `status` and its `createdAt` as `at`. For a failure the time is that run's own start in `runHistory`, since the scheduler writes no `lastRunAt` for a failure.
+- **What a card carries.** Only what the signed sheet draws: the name (else the prompt's first line, the task's first line where the prompt names a helper), the type and the schedule as stored, whether it is on, the next run, the last run's result, and `runs`: the task's `runHistory` as the scheduler keeps it (at most 25, the oldest first), each entry's `status` and its `createdAt` as `at`. For a failure the time is that run's own start in `runHistory`, since the scheduler writes no `lastRunAt` for a failure. Beside them, `runner`: the helper the prompt's first line names, else `cx`; and, for a task run in a named helper, `helper`: what the helper did with its last run (see *A run in a named helper*). The page draws no runner yet, its cell the designer's sheet's. It draws a named task's row from the card's `runs`, its helper's, alone: the last of them, the one waiting or at work as a run not yet ended (the row's live edge, 正在运行 with its time, no ▶), else the last the helper ended, done as done, failed as failed, a pause as no last result; with no runs, no last result. A named card carries no `last` of the scheduler's, and the page reads none for one. The sheet's 排队中 replaces the waiting look once it is signed.
   - The runs are what the scheduler records: each run with its result, each pause and each resume. It records no skipped run and not who pressed ▶, so the card carries neither.
 - **When they are written.** At each `session_start` the tab's cards are replaced by this conversation's, a card whose task is not in the file removed; again at each change of the scheduler's directory (`fs.watch`) while the session lasts. The extension lists the tab's files to find its own cards and reads each of them to compare with what it would write; it takes no instruction from the tab.
   - The watcher is closed at shutdown and on an error. A missed event is mended at the next event on a live watcher, else at the next session start; no timer rescans.
@@ -62,10 +63,37 @@ The scheduler hands a run to cx as `pi.sendUserMessage(prompt, { deliverAs: "fol
 
 - **cx sees the same words.** pi gives cx a custom message's words as a user's. The turn starts as the scheduler's would, after any turn under way.
 - **What is taken.** Only an extension's message (`source: "extension"`) whose words are the prompt of a task of this conversation that the conversation's task file shows as `running`. The scheduler writes `running` before it hands the prompt over. A seller's message, typed or sent by the app, is never taken.
+- **Two tasks with the same words.** The match takes the first of this conversation's running tasks whose prompt is the run's words. Two tasks with the same words are the same job: whichever is named, its run is handed over, and both tasks run at their own times.
 - **What the match does not prove.** It proves the words and the task's `running` state, not that the scheduler itself sent them. Another extension's message with exactly a task's prompt, sent in the instant that task is `running`, would be headed 定时任务 too. That message is not the seller's words either.
 - **How the chat draws it.** As a notice under the heading `comchatx.notices` gives the type: 定时任务 / Scheduled tasks.
 - **When it is not taken.** pi may hold a prompt that arrives while it is telling extensions a run has settled. If it holds the run's prompt until the scheduler has already recorded the run, the run goes to cx as the seller's message, as it did before this extension. Nothing is lost.
 - **Helpers.** Nothing is done in a helper's process.
+
+## A run in a named helper
+
+A task whose prompt's first line is `helper: <agent>` runs in that helper, the rest of the prompt its task: `helper: buy-box`, then the guard's scope. The scheduler's one record holds both, so cx makes, changes and deletes them together, with the scheduler's own tools, and ▶, the switch and × act on it as on any task. The scheduler has no field for an agent; the prompt is the one field a run hands over.
+
+- **The hand-over.** At pi's `input`, a run of this conversation's task (as *What is taken* above) whose prompt names a helper is sent to cx-subagents as `cx-subagents:run:v1`, `{ version: 1, agent, task, key }`, the key the task's id, on the session's bus. pi's bus calls each listener before `emit` returns; where the request comes back `taken`, the run is `handled` and cx gets no turn and no notice. cx-subagents starts the helper by pi-subagents' own `spawn`; its card is the helper's.
+- **Without cx-subagents** nothing takes the request, and the run goes to cx as any run, its words whole, the helper's line among them.
+- **A run that meets its helper busy** waits in cx-subagents' line for that helper and starts when the helper's jobs before it have ended, in the order they came due; the same task waiting is not added again, by its key. What waits is gone at a reload, and the task's next time runs it. cx-subagents tells cx where pi-subagents refused the start.
+- **The run's end wakes cx once.** pi-subagents starts a turn of cx's with its completion notice at each helper run's end; it is silent only for its own quiet schedules, which this road does not use. Where cx writes a line, it is drawn in the chat; where it writes nothing, pi-subagents asks again, and two notices are drawn. Nothing in this package silences it.
+- **A task whose last run has not finished is not started again.** cx-subagents keeps one occurrence of a task at a time: a due time that meets the task's own earlier run, waiting or at work, starts nothing and says nothing new. The scheduler still records a run then.
+- **A named task's runs are its helper's.** For a task run in a helper, the scheduler's record of a run says it handed the prompt over, never that the run was done, and pi-task-scheduler can record nothing else (a run is `success` once its runner returns, `error` only where it throws: `dist/index.js:288-302`, `:310-325`; its runner, `dist/extension.js:60-64`, does not wait). So the card's `runs` for such a task are the runs its helper ended, as cx-subagents said them (`done` as done, `paused` as paused, any other end as failed, at its end), then the one waiting or at work as running, the newest 25; the scheduler's records are not drawn. They are read back at each session start from the cards the package wrote, so a reload keeps them; a task whose helper was never heard from draws no runs. A task changed from a `helper:` task to a plain one is drawn from the scheduler's record from then on, including the handoffs made while it was named.
+- **The scheduler records the run** as it does any: `success` once it has handed the prompt over, whatever the helper then does, so its `last` says the run was handed over, not that the helper did it.
+- **What the helper did, on the card.** cx-subagents says on the bus how each job stands, under the task's id (`cx-subagents:run:v1:state`), and the card carries the last it said as `helper`, beside the scheduler's `last`, rewritten at each:
+  - `{ "state": "waiting", "since" }`: in the helper's line since the run came due; a run due again while it waits keeps its time;
+  - `{ "state": "running", "started" }`: the helper took it at `started`;
+  - `{ "state": "<end>", "started", "ended" }`: its run ended, `done`, `failed`, `stopped`, `paused` or `timeout`;
+  - `{ "state": "not-started", "at" }`: cx-subagents dropped it (pi-subagents refused it, or its status could not be read), and told cx.
+  - No `helper`: nothing was heard in this conversation since its start, or the task names no helper. What was heard is kept in memory, and goes at a reload, as the line itself does.
+  - ▶ on a named task whose helper is busy puts that run in the same line, and the card says so the same way.
+- **A time missed** while cx's computer is off or the conversation is closed is not run later: the scheduler goes on from its next time.
+
+## What the seller meets, as facts
+
+- Closing a task prints pi-task-scheduler's own English line 「Disabled: <name>」 in the chat for 8 s.
+- All four of the scheduler's notices, 「Disabled」, 「Enabled」, 「Triggered」 and 「Deleted」, are English on a Chinese page, and the delete one prints the task's id, not its name.
+- A run that comes while the chat is held, its model gone until the seller picks one, is dropped, and the scheduler records it as run: a once-only task is then spent.
 
 ## Install
 
@@ -89,10 +117,11 @@ npm test
   - the manifest naming the scheduler as required, the board's page declared, and `@amaster.ai/pi-shared` pinned to the scheduler's;
   - a tarball holding the skill, the extensions, the page and the templates.
 - `test/board-cards.test.ts` covers the extension on fixture task files.
-- `test/board.pi.test.ts` runs pi 1.7.0 in-process on pi-ai's faux provider, with no vendor called. It loads the scheduler the box installs (a development dependency) and this extension, and checks each key's `/cron` words, as the board's `command` hands them to pi, against the scheduler's own file.
+- `test/board.pi.test.ts` runs pi 1.8.0 in-process on pi-ai's faux provider, with no vendor called. It loads the scheduler the box installs (a development dependency) and this extension, and checks each key's `/cron` words, as the board's `command` hands them to pi, against the scheduler's own file.
 - `test/page.dom.test.ts` loads the page in happy-dom, with the board's bridge stood in for.
 - `test/run-notice.test.ts` covers the run's match on fixture task files.
-- `test/run-notice.pi.test.ts` runs a scheduled run through the real scheduler in-process: it reaches cx as the notice, the same words typed stay the seller's, and a helper's process is left alone.
+- `test/run-notice.pi.test.ts` runs a scheduled run through the real scheduler in-process: it reaches cx as the notice, the same words typed stay the seller's, and a helper's process is left alone. A run whose prompt names a helper goes, by ▶'s `/cron run`, to a stand-in for cx-subagents on the bus, with its task and no request or notice of cx's; without the stand-in it goes to cx whole; the same words sent otherwise ask no helper. The helper's own start is cx-subagents' to test.
+- `test/board-cards.test.ts` also reads a prompt's helper line: the runner, the name from the task, and the lines that do not name one.
 
 ## Release
 

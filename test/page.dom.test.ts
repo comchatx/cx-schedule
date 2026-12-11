@@ -1,9 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cardText, type Card } from "../extensions/board-cards.js";
+import { cardOf, cardText, readHelped, type Card } from "../extensions/board-cards.js";
+import { scratch } from "./pi.js";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const windows: Window[] = [];
@@ -13,7 +14,7 @@ afterEach(async () => { vi.useRealTimers(); for (const window of windows.splice(
 const settle = async (): Promise<void> => { for (let n = 0; n < 20; n++) await new Promise((done) => setTimeout(done, 0)); };
 const at = (day: number, hour: number, minute = 0): string => new Date(2026, 11, day, hour, minute).toISOString();
 const card = (id: string, more: Partial<Card> = {}): Card => ({
-  file: `schedule-${id}.md`, id, name: id, schedule: { type: "cron", expr: "30 8 * * 1-5" }, enabled: true, next: at(4, 8, 30), runs: [], ...more,
+  file: `schedule-${id}.md`, id, name: id, schedule: { type: "cron", expr: "30 8 * * 1-5" }, enabled: true, runner: "cx", next: at(4, 8, 30), runs: [], ...more,
 });
 
 /** The page as the board loads it, the board's bridge stood in for: the tab's files, listed and read, the commands it calls, and what it hears. */
@@ -115,6 +116,84 @@ function held(p: ReturnType<typeof page>) {
   p.answer.next = () => new Promise((resolve, reject) => { out.push({ resolve, reject }); });
   return out;
 }
+
+it("a named task's row is drawn from its helper's runs: the one at work as not yet ended, not ✓; ✓ at the last ended run; nothing before any", async () => {
+  const handed = at(3, 9, 0);
+  // As the mirror writes a named card: its helper's runs, no `last` of the scheduler's.
+  const named = (id: string, runs: Card["runs"]) => card(id, { name: id, runner: "buy-box", runs });
+  const p = page([
+    named("guard-a", [{ status: "running", at: handed }]),
+    named("guard-b", [{ status: "running", at: handed }]),
+    named("guard-c", []),
+  ]);
+  await settle();
+  expect(rows(p.document).map((one) => [one[0], one[1], one[3], one[4]])).toEqual([
+    ["guard-a", "running", ["now", "todo"], false], ["guard-b", "running", ["now", "todo"], false], ["guard-c", "waiting", ["todo"], true],
+  ]);
+  await p.change(named("guard-a", [{ status: "success", at: at(3, 9, 2) }]));
+  await p.change(named("guard-c", [{ status: "error", at: at(3, 9, 5) }]));
+  expect(rows(p.document).map((one) => [one[0], one[1], one[3]])).toEqual([
+    ["guard-a", "waiting", ["done", "todo"]], ["guard-b", "running", ["now", "todo"]], ["guard-c", "failed", ["failed", "todo"]],
+  ]);
+  expect(p.row("guard-a").textContent).toContain("09:02");
+  // A scheduler's `last` on a named card is not read.
+  await p.change(card("guard-c", { name: "guard-c", runner: "buy-box", runs: [], last: { status: "success", at: handed } }));
+  expect(rows(p.document).find((one) => one[0] === "guard-c")![3]).toEqual(["todo"]);
+});
+
+it("the reviewer's projection: a handoff skipped at 13:57 and the helper's end at 13:58, across a fresh session, are drawn at 13:58 alone, collapsed and expanded; a plain task as on main", async () => {
+  // The c3 ledger's three times: the skipped fire's handoff, the scheduler's success for it, and the helper's real end.
+  const skipped = "2026-12-11T13:57:50.930Z", recorded = "2026-12-11T13:57:50.931Z", end = "2026-12-11T13:58:04.614Z";
+  const stored = { id: "guard1", name: "Guard", prompt: "helper: buy-box\nCheck B0A.", type: "interval", schedule: "1m", enabled: true,
+    lastStatus: "success", lastRunAt: recorded, runHistory: [{ id: "h1", status: "success", message: "Run completed", createdAt: skipped }] };
+  // The session before: the helper's run ended at 13:58, and its card was written.
+  const before = cardOf(stored, { now: { state: "done", since: "2026-12-11T13:57:00.000Z", started: "2026-12-11T13:57:01.000Z", ended: end }, runs: [{ status: "success", at: end }] })!;
+  const tab = scratch();
+  writeFileSync(join(tab, before.file), cardText(before));
+  // A fresh session: no present run heard; the ended runs read back from the card.
+  const fresh = cardOf(stored, { runs: readHelped(tab).get("guard1")! })!;
+  const plain = cardOf({ ...stored, id: "plain1", name: "Plain", prompt: "Check B0A." })!;
+  const p = page([fresh, plain]);
+  await settle();
+  const hm = (iso: string): string => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  for (const id of ["guard1", "plain1"]) (p.row(id).querySelector('[data-act="runs"]') as unknown as { click(): void }).click();
+  await settle();
+  const collapsed = (id: string) => p.row(id).querySelector(".tk-facts")!.textContent!;
+  const expanded = (id: string) => [...p.row(id).querySelectorAll(".tk-runs > li")].map((one) => one.textContent!);
+  expect(collapsed("guard1")).toContain(hm(end));
+  expect(collapsed("guard1")).not.toContain(hm(skipped));
+  expect(expanded("guard1")).toHaveLength(1);
+  expect(expanded("guard1")[0]).toContain(hm(end));
+  expect(expanded("guard1").some((one) => one.includes(hm(skipped)))).toBe(false);
+  expect([...p.row("guard1").querySelectorAll(".tk-facts .tk-mark")].map((mark) => mark.getAttribute("data-step"))[0]).toBe("done");
+  // A task cx runs itself: the scheduler's record, at 13:57, as on main.
+  expect(collapsed("plain1")).toContain(hm(recorded));
+  expect(expanded("plain1")).toHaveLength(1);
+  expect(expanded("plain1")[0]).toContain(hm(skipped));
+});
+
+it("a named task's runs are drawn as the card holds them, its helper's: the run at work as running, ended runs done, failed, or 已暂停", async () => {
+  const handed = at(3, 9, 0);
+  const named = (id: string, helper: Card["helper"], runs: Card["runs"]) => card(id, { name: id, runner: "buy-box", last: { status: "success", at: handed }, runs, ...(helper === undefined ? {} : { helper }) });
+  const before = { status: "success" as const, at: at(3, 8, 1) };
+  const p = page([
+    named("waits", { state: "waiting", since: handed }, [before, { status: "running", at: handed }]),
+    named("ended", { state: "done", started: handed, ended: at(3, 9, 2) }, [before, { status: "success", at: at(3, 9, 2) }]),
+    named("halted", { state: "stopped", started: handed, ended: at(3, 9, 3) }, [before, { status: "error", at: at(3, 9, 3) }]),
+    named("held", { state: "paused", started: handed, ended: at(3, 9, 4) }, [before, { status: "paused", at: at(3, 9, 4) }]),
+  ]);
+  await settle();
+  const open = (id: string) => (p.row(id).querySelector('[data-act="runs"]') as unknown as { click(): void }).click();
+  const lines = (id: string) => [...p.row(id).querySelectorAll(".tk-runs > li")].map((one) => [one.querySelector(".tk-mark")?.getAttribute("data-step") ?? null, one.textContent]);
+  for (const id of ["waits", "ended", "halted", "held"]) open(id);
+  await settle();
+  expect(["waits", "ended", "halted", "held"].map((id) => lines(id))).toEqual([
+    [["now", "09:00 正在运行"], ["done", "08:01 已完成"]], [["done", "09:02 已完成"], ["done", "08:01 已完成"]],
+    [["failed", "09:03 失败"], ["done", "08:01 已完成"]], [["todo", "09:04 已暂停"], ["done", "08:01 已完成"]],
+  ]);
+  const facts = (id: string) => [p.row(id).getAttribute("data-state"), [...p.row(id).querySelectorAll(".tk-facts .tk-mark")].map((mark) => mark.getAttribute("data-step"))];
+  expect([facts("waits"), facts("halted"), facts("held")]).toEqual([["running", ["now", "todo"]], ["failed", ["failed", "todo"]], ["waiting", ["todo"]]]);
+});
 
 it("▶ calls the scheduler's own /cron run with the task's id and turns while pi has it; handled, the package's sync, then the row as the tab reads it, and the card says the rest", async () => {
   const p = page([card("weekday", { name: "价格检查" })]);

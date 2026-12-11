@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { boardCards, cardOf, cardText, conversationKey, dataDirOf, mirror, move, movedFile, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
+import { boardCards, cardOf, cardText, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, helperRun, endedRun, readHelped, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
 import { scratch } from "./pi.js";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -33,7 +33,7 @@ function tree(files: Record<string, unknown>) {
 }
 it("reads each row of the sheet's table from the task as the scheduler stores it, and nothing else", () => {
   expect(cardOf(task({ lastStatus: "success", lastRunAt: "2026-12-03T08:30:02.000Z" }))).toEqual({
-    file: CARD, id: ID, name: "Check the price of my top listing", schedule: { type: "cron", expr: "30 8 * * 1-5" }, enabled: true,
+    file: CARD, id: ID, name: "Check the price of my top listing", schedule: { type: "cron", expr: "30 8 * * 1-5" }, enabled: true, runner: "cx",
     next: "2026-12-04T08:30:00.000Z", last: { status: "success", at: "2026-12-03T08:30:02.000Z" }, runs: [],
   });
   expect(cardOf(task({ name: "  Price check  " }))).toMatchObject({ name: "Price check" });
@@ -53,6 +53,61 @@ it("reads each row of the sheet's table from the task as the scheduler stores it
   expect(cardOf(task({ type: "cron", schedule: "0 8 1 * *" }))?.schedule).toEqual({ type: "cron", expr: "0 8 1 * *" });
   expect(cardOf(task({ id: "../x" }))).toBeUndefined();
   expect(cardText(cardOf(task({ description: "cx's own words" }))!)).not.toContain("cx's own words");
+});
+
+it("names who runs a task: the helper its prompt's first line names, its name then from the task after that line; else cx", () => {
+  expect(namedHelper("helper: buy-box\nBuy Box check of B0EXAMPLE1.\nThe seller's words are in featured-offer.md.")).toEqual({ agent: "buy-box", task: "Buy Box check of B0EXAMPLE1.\nThe seller's words are in featured-offer.md." });
+  expect(namedHelper("helper:buy-box  \r\n\n  Check.")).toEqual({ agent: "buy-box", task: "Check." });
+  for (const prompt of ["helper: buy-box", "helper: buy-box\n   ", "Helper: buy-box\nCheck.", "helper: buy box\nCheck.", "Check B0A.\nhelper: buy-box", 7]) expect(namedHelper(prompt)).toBeUndefined();
+  const named = cardOf(task({ prompt: "helper: buy-box\nBuy Box check of B0EXAMPLE1.\nThe seller's words are in featured-offer.md." }));
+  expect([named?.runner, named?.name]).toEqual(["buy-box", "Buy Box check of B0EXAMPLE1."]);
+  expect(cardOf(task({ name: "Buy Box guard", prompt: "helper: buy-box\nCheck." }))).toMatchObject({ runner: "buy-box", name: "Buy Box guard" });
+  expect(cardText(named!)).toContain('\nrunner: "buy-box"\n');
+  expect(cardText(cardOf(task())!)).toContain('\nrunner: "cx"\n');
+});
+
+it("carries beside the scheduler's last what the named helper did with the run: waiting, running, its end, or not started", () => {
+  const at = Date.parse("2026-12-11T09:00:00.000Z");
+  expect(helperRun({ version: 1, key: ID, agent: "buy-box", state: "waiting", at })).toEqual({ key: ID, run: { state: "waiting", since: "2026-12-11T09:00:00.000Z" } });
+  expect(helperRun({ version: 1, key: ID, agent: "buy-box", state: "running", at })).toEqual({ key: ID, run: { state: "running", started: "2026-12-11T09:00:00.000Z" } });
+  expect(helperRun({ version: 1, key: ID, agent: "buy-box", state: "done", at: at + 60_000, started: at })).toEqual({ key: ID, run: { state: "done", started: "2026-12-11T09:00:00.000Z", ended: "2026-12-11T09:01:00.000Z" } });
+  expect(helperRun({ version: 1, key: ID, agent: "buy-box", state: "not-started", at })).toEqual({ key: ID, run: { state: "not-started", at: "2026-12-11T09:00:00.000Z" } });
+  for (const bad of [{ version: 2, key: ID, state: "waiting", at }, { version: 1, state: "waiting", at }, { version: 1, key: ID, state: "waiting" }, undefined]) expect(helperRun(bad)).toBeUndefined();
+  const named = task({ prompt: "helper: buy-box\nCheck.", lastStatus: "success", lastRunAt: "2026-12-11T09:00:00.500Z" });
+  const card = cardOf(named, { now: { state: "waiting", since: "2026-12-11T09:00:00.000Z" }, runs: [] })!;
+  // The scheduler's record says the run was handed over: a named task's card carries none of it as its last run.
+  expect([card.last, card.helper]).toEqual([undefined, { state: "waiting", since: "2026-12-11T09:00:00.000Z" }]);
+  expect(cardText(card)).not.toMatch(/^last: /m);
+  expect(cardOf(task({ lastStatus: "success", lastRunAt: "2026-12-11T09:00:00.500Z" }))!.last).toEqual({ status: "success", at: "2026-12-11T09:00:00.500Z" });
+  expect(cardText(card)).toContain('\nhelper: {"state":"waiting","since":"2026-12-11T09:00:00.000Z"}\n');
+  expect(cardOf(task(), { now: { state: "waiting", since: "2026-12-11T09:00:00.000Z" }, runs: [] })).not.toHaveProperty("helper");
+  expect(cardOf(named)).not.toHaveProperty("helper");
+});
+
+it("a named task's runs are its helper's: the runs it ended and the one at work; the scheduler's handoffs are not drawn as runs", () => {
+  const first = "2026-12-11T09:00:00.000Z", skipped = "2026-12-11T09:01:00.000Z", next = "2026-12-11T09:02:00.000Z";
+  // The scheduler records a run at each minute, the skipped one too.
+  const history = [first, skipped, next].map((createdAt, n) => ({ id: String(n), status: "success", message: "Run completed", createdAt }));
+  const named = task({ prompt: "helper: buy-box\nCheck.", lastStatus: "success", lastRunAt: next, runHistory: history });
+  expect(cardOf(named, { now: { state: "running", since: first, started: "2026-12-11T09:00:01.000Z" }, runs: [] })!.runs).toEqual([{ status: "running", at: "2026-12-11T09:00:01.000Z" }]);
+  const done = { status: "success" as const, at: "2026-12-11T09:01:30.000Z" };
+  expect(cardOf(named, { now: { state: "done", since: first, started: "2026-12-11T09:00:01.000Z", ended: done.at }, runs: [done] })!.runs).toEqual([done]);
+  expect(cardOf(named, { now: { state: "running", since: next, started: "2026-12-11T09:02:01.000Z" }, runs: [done] })!.runs).toEqual([done, { status: "running", at: "2026-12-11T09:02:01.000Z" }]);
+  // With nothing heard of its helper, a named task draws no runs; a task cx runs itself keeps the scheduler's.
+  expect(cardOf(named)!.runs).toEqual([]);
+  expect(cardOf(task({ runHistory: history }))!.runs).toHaveLength(3);
+  expect([endedRun({ state: "failed", ended: next }), endedRun({ state: "stopped", ended: next }), endedRun({ state: "paused", ended: next }), endedRun({ state: "running", started: next })])
+    .toEqual([{ status: "error", at: next }, { status: "error", at: next }, { status: "paused", at: next }, undefined]);
+});
+
+it("reads back the ended runs of the named tasks' cards in a tab, not a task cx runs nor a run at work", () => {
+  const { tab } = tree({});
+  mkdirSync(tab, { recursive: true });
+  writeFileSync(join(tab, "schedule-a1.md"), '---\nkind: "task"\nrunner: "buy-box"\nruns: [{"status":"success","at":"2026-12-11T09:00:00.000Z"},{"status":"running","at":"2026-12-11T09:02:00.000Z"}]\n---\n');
+  writeFileSync(join(tab, "schedule-b2.md"), '---\nkind: "task"\nrunner: "cx"\nruns: [{"status":"success","at":"2026-12-11T09:00:00.000Z"}]\n---\n');
+  writeFileSync(join(tab, "notes.md"), "a seller's file");
+  expect([...readHelped(tab)]).toEqual([["a1", [{ status: "success", at: "2026-12-11T09:00:00.000Z" }]]]);
+  expect([...readHelped(join(tab, "nowhere"))]).toEqual([]);
 });
 
 it("carries the task's history as the scheduler keeps it, each entry's status and start, the oldest first; an entry it would not write is left out", () => {
@@ -141,7 +196,7 @@ function hooked(box: ReturnType<typeof tree>, sent: string[] = []) {
   vi.stubEnv("CX_PERSON_FACTS", `Their board directory is ${box.person}/.`);
   const hooks = new Map<string, (event: unknown, ctx: unknown) => void>();
   const send = async (text: string): Promise<void> => { sent.push(text); };
-  boardCards({ sendUserMessage: send, sendMessage: send, on: (name: string, hook: (event: unknown, ctx: unknown) => void) => hooks.set(name, hook), registerCommand: () => undefined } as never);
+  boardCards({ sendUserMessage: send, sendMessage: send, on: (name: string, hook: (event: unknown, ctx: unknown) => void) => hooks.set(name, hook), registerCommand: () => undefined, events: { on: () => () => undefined } } as never);
   return {
     start: (sessionId = "conversation-a") => hooks.get("session_start")!({}, { cwd: box.root, sessionManager: { getSessionId: () => sessionId } }),
     stop: () => hooks.get("session_shutdown")!({}, {}),
@@ -173,7 +228,7 @@ it("at session start replaces the tab's cards by this conversation's, follows th
 it("does nothing in a helper's process", () => {
   vi.stubEnv("PI_SUBAGENT_CHILD", "1");
   const on = vi.fn();
-  boardCards({ on, registerCommand: () => undefined } as never);
+  boardCards({ on, registerCommand: () => undefined, events: { on: () => () => undefined } } as never);
   expect(on).not.toHaveBeenCalled();
 });
 
