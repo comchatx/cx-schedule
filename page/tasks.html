@@ -183,19 +183,31 @@
     // line or at work, it is drawn as a run not yet ended; at its end, done or failed at that time; else as the scheduler recorded it.
     const helper = facts.helper && typeof facts.helper === "object" ? facts.helper : undefined;
     const HELD = { waiting: "since", running: "started" };
-    const ENDED = { done: "success", failed: "error", timeout: "error", "not-started": "error" };
-    const last = helper !== undefined && HELD[helper.state] !== undefined && time(helper[HELD[helper.state]]) !== undefined
-      ? { status: "running", at: time(helper[HELD[helper.state]]) }
-      : helper !== undefined && ENDED[helper.state] !== undefined && time(helper.ended ?? helper.at) !== undefined
-        ? { status: ENDED[helper.state], at: time(helper.ended ?? helper.at) }
-        : scheduled;
+    const ENDED = { done: "success", failed: "error", timeout: "error", stopped: "error", "not-started": "error" };
+    // A run the seller paused has neither ended nor failed: the row says no last result, and its runs say 已暂停 as a pause is said.
+    const last = helper?.state === "paused" ? undefined
+      : helper !== undefined && HELD[helper.state] !== undefined && time(helper[HELD[helper.state]]) !== undefined
+        ? { status: "running", at: time(helper[HELD[helper.state]]) }
+        : helper !== undefined && ENDED[helper.state] !== undefined && time(helper.ended ?? helper.at) !== undefined
+          ? { status: ENDED[helper.state], at: time(helper.ended ?? helper.at) }
+          : scheduled;
+    // The scheduler's newest run is the one handed to the helper: its entry in the runs says what the helper did with it.
+    const handed = helper?.state === "paused" ? "paused" : HELD[helper?.state] !== undefined ? "running" : ENDED[helper?.state];
     // A key acts on the task its file names: the card's own id must agree with the name, or the row has no keys.
     const named = /^schedule-([A-Za-z0-9_-]{1,80})\.md$/.exec(file)?.[1];
     return ({ file, type: "schedule", id: named, agrees: named !== undefined && facts.id === named,
       name: typeof facts.name === "string" ? facts.name : "", schedule: facts.schedule && typeof facts.schedule === "object" ? facts.schedule : {},
       enabled: facts.enabled !== false, next: time(facts.next), last: last?.at === undefined ? undefined : last,
-      runs: (Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at) })).filter((one) => one.at !== undefined),
+      runs: helped((Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at) })).filter((one) => one.at !== undefined), handed),
       owner: typeof facts.owner === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(facts.owner) ? facts.owner : undefined });
+  }
+  /** The runs with the newest the scheduler ran, the one handed to the helper, as the helper stands; the others as recorded. */
+  function helped(runs, handed) {
+    if (handed === undefined) return runs;
+    const newest = runs.map((one) => one.status).lastIndexOf("success");
+    const working = runs.map((one) => one.status).lastIndexOf("running");
+    const at = Math.max(newest, working);
+    return at < 0 ? runs : runs.map((one, n) => (n === at ? { ...one, status: handed } : one));
   }
   /** A row as its key draws it pressed, while the scheduler's command is out. */
   function pressedAs(one, press) {
