@@ -187,7 +187,8 @@ export function cardOf(task: Stored, helped?: Helped): Card | undefined {
   const name = text(task.name)?.trim() ?? (text(named?.task ?? task.prompt)?.trim().split(/\r?\n/)[0]?.trim() ?? "");
   const enabled = task.enabled !== false;
   const next = enabled ? when(task.nextRunAt) : undefined;
-  const last = lastOf(task);
+  // A task run in a named helper carries no record of the scheduler's as its last run: its runs are its helper's.
+  const last = named === undefined ? lastOf(task) : undefined;
   return {
     file: `${PREFIX}${task.id}.md`, id: task.id, name,
     schedule: { type: typeof task.type === "string" ? task.type : "", expr: typeof task.schedule === "string" ? task.schedule.trim() : "" },

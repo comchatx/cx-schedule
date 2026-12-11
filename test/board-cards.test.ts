@@ -75,7 +75,10 @@ it("carries beside the scheduler's last what the named helper did with the run: 
   for (const bad of [{ version: 2, key: ID, state: "waiting", at }, { version: 1, state: "waiting", at }, { version: 1, key: ID, state: "waiting" }, undefined]) expect(helperRun(bad)).toBeUndefined();
   const named = task({ prompt: "helper: buy-box\nCheck.", lastStatus: "success", lastRunAt: "2026-12-11T09:00:00.500Z" });
   const card = cardOf(named, { now: { state: "waiting", since: "2026-12-11T09:00:00.000Z" }, runs: [] })!;
-  expect([card.last?.status, card.helper]).toEqual(["success", { state: "waiting", since: "2026-12-11T09:00:00.000Z" }]);
+  // The scheduler's record says the run was handed over: a named task's card carries none of it as its last run.
+  expect([card.last, card.helper]).toEqual([undefined, { state: "waiting", since: "2026-12-11T09:00:00.000Z" }]);
+  expect(cardText(card)).not.toMatch(/^last: /m);
+  expect(cardOf(task({ lastStatus: "success", lastRunAt: "2026-12-11T09:00:00.500Z" }))!.last).toEqual({ status: "success", at: "2026-12-11T09:00:00.500Z" });
   expect(cardText(card)).toContain('\nhelper: {"state":"waiting","since":"2026-12-11T09:00:00.000Z"}\n');
   expect(cardOf(task(), { now: { state: "waiting", since: "2026-12-11T09:00:00.000Z" }, runs: [] })).not.toHaveProperty("helper");
   expect(cardOf(named)).not.toHaveProperty("helper");

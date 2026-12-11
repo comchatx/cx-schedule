@@ -1,9 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cardText, type Card } from "../extensions/board-cards.js";
+import { cardOf, cardText, readHelped, type Card } from "../extensions/board-cards.js";
+import { scratch } from "./pi.js";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const windows: Window[] = [];
@@ -116,31 +117,59 @@ function held(p: ReturnType<typeof page>) {
   return out;
 }
 
-it("a run in a named helper is drawn as the helper stands: waiting in its line or at work as a run not yet ended, not ✓; ✓ once it has ended", async () => {
+it("a named task's row is drawn from its helper's runs: the one at work as not yet ended, not ✓; ✓ at the last ended run; nothing before any", async () => {
   const handed = at(3, 9, 0);
-  const named = (id: string, helper: Card["helper"]) => card(id, { name: id, runner: "buy-box", last: { status: "success", at: handed }, ...(helper === undefined ? {} : { helper }) });
+  // As the mirror writes a named card: its helper's runs, no `last` of the scheduler's.
+  const named = (id: string, runs: Card["runs"]) => card(id, { name: id, runner: "buy-box", runs });
   const p = page([
-    named("guard-a", { state: "running", started: at(3, 9, 0) }),
-    named("guard-b", { state: "waiting", since: at(3, 9, 0) }),
-    named("guard-c", { state: "waiting", since: at(3, 9, 0) }),
+    named("guard-a", [{ status: "running", at: handed }]),
+    named("guard-b", [{ status: "running", at: handed }]),
+    named("guard-c", []),
   ]);
   await settle();
-  // The scheduler says all three were run; the rows say none has ended.
   expect(rows(p.document).map((one) => [one[0], one[1], one[3], one[4]])).toEqual([
-    ["guard-a", "running", ["now", "todo"], false], ["guard-b", "running", ["now", "todo"], false], ["guard-c", "running", ["now", "todo"], false],
+    ["guard-a", "running", ["now", "todo"], false], ["guard-b", "running", ["now", "todo"], false], ["guard-c", "waiting", ["todo"], true],
   ]);
-  await p.change(named("guard-a", { state: "done", started: at(3, 9, 0), ended: at(3, 9, 2) }));
-  await p.change(named("guard-b", { state: "running", started: at(3, 9, 2) }));
+  await p.change(named("guard-a", [{ status: "success", at: at(3, 9, 2) }]));
+  await p.change(named("guard-c", [{ status: "error", at: at(3, 9, 5) }]));
   expect(rows(p.document).map((one) => [one[0], one[1], one[3]])).toEqual([
-    ["guard-a", "waiting", ["done", "todo"]], ["guard-b", "running", ["now", "todo"]], ["guard-c", "running", ["now", "todo"]],
+    ["guard-a", "waiting", ["done", "todo"]], ["guard-b", "running", ["now", "todo"]], ["guard-c", "failed", ["failed", "todo"]],
   ]);
   expect(p.row("guard-a").textContent).toContain("09:02");
-  await p.change(named("guard-c", { state: "failed", started: at(3, 9, 4), ended: at(3, 9, 5) }));
-  expect(p.row("guard-c").getAttribute("data-state")).toBe("failed");
-  // A task cx runs itself, or one no helper's state was heard for, is drawn as the scheduler recorded it.
-  await p.change(named("guard-b", undefined));
-  expect(p.row("guard-b").getAttribute("data-state")).toBe("waiting");
-  expect(rows(p.document).find((one) => one[0] === "guard-b")![3]).toEqual(["done", "todo"]);
+  // A scheduler's `last` on a named card is not read.
+  await p.change(card("guard-c", { name: "guard-c", runner: "buy-box", runs: [], last: { status: "success", at: handed } }));
+  expect(rows(p.document).find((one) => one[0] === "guard-c")![3]).toEqual(["todo"]);
+});
+
+it("the reviewer's projection: a handoff skipped at 13:57 and the helper's end at 13:58, across a fresh session, are drawn at 13:58 alone, collapsed and expanded; a plain task as on main", async () => {
+  // The c3 ledger's three times: the skipped fire's handoff, the scheduler's success for it, and the helper's real end.
+  const skipped = "2026-12-11T13:57:50.930Z", recorded = "2026-12-11T13:57:50.931Z", end = "2026-12-11T13:58:04.614Z";
+  const stored = { id: "guard1", name: "Guard", prompt: "helper: buy-box\nCheck B0A.", type: "interval", schedule: "1m", enabled: true,
+    lastStatus: "success", lastRunAt: recorded, runHistory: [{ id: "h1", status: "success", message: "Run completed", createdAt: skipped }] };
+  // The session before: the helper's run ended at 13:58, and its card was written.
+  const before = cardOf(stored, { now: { state: "done", since: "2026-12-11T13:57:00.000Z", started: "2026-12-11T13:57:01.000Z", ended: end }, runs: [{ status: "success", at: end }] })!;
+  const tab = scratch();
+  writeFileSync(join(tab, before.file), cardText(before));
+  // A fresh session: no present run heard; the ended runs read back from the card.
+  const fresh = cardOf(stored, { runs: readHelped(tab).get("guard1")! })!;
+  const plain = cardOf({ ...stored, id: "plain1", name: "Plain", prompt: "Check B0A." })!;
+  const p = page([fresh, plain]);
+  await settle();
+  const hm = (iso: string): string => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  for (const id of ["guard1", "plain1"]) (p.row(id).querySelector('[data-act="runs"]') as unknown as { click(): void }).click();
+  await settle();
+  const collapsed = (id: string) => p.row(id).querySelector(".tk-facts")!.textContent!;
+  const expanded = (id: string) => [...p.row(id).querySelectorAll(".tk-runs > li")].map((one) => one.textContent!);
+  expect(collapsed("guard1")).toContain(hm(end));
+  expect(collapsed("guard1")).not.toContain(hm(skipped));
+  expect(expanded("guard1")).toHaveLength(1);
+  expect(expanded("guard1")[0]).toContain(hm(end));
+  expect(expanded("guard1").some((one) => one.includes(hm(skipped)))).toBe(false);
+  expect([...p.row("guard1").querySelectorAll(".tk-facts .tk-mark")].map((mark) => mark.getAttribute("data-step"))[0]).toBe("done");
+  // A task cx runs itself: the scheduler's record, at 13:57, as on main.
+  expect(collapsed("plain1")).toContain(hm(recorded));
+  expect(expanded("plain1")).toHaveLength(1);
+  expect(expanded("plain1")[0]).toContain(hm(skipped));
 });
 
 it("a named task's runs are drawn as the card holds them, its helper's: the run at work as running, ended runs done, failed, or 已暂停", async () => {

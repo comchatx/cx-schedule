@@ -178,25 +178,20 @@
       try { facts[line.slice(0, at)] = JSON.parse(line.slice(at + 2)); } catch { facts[line.slice(0, at)] = line.slice(at + 2); }
     }
     if (facts.kind !== "task" || facts.type !== "schedule") return undefined;
-    const scheduled = facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at) } : undefined;
-    // A run handed to a named helper is recorded done by the scheduler at once: the row says what the helper did with it. Waiting in its
-    // line or at work, it is drawn as a run not yet ended; at its end, done or failed at that time; else as the scheduler recorded it.
-    const helper = facts.helper && typeof facts.helper === "object" ? facts.helper : undefined;
-    const HELD = { waiting: "since", running: "started" };
-    const ENDED = { done: "success", failed: "error", timeout: "error", stopped: "error", "not-started": "error" };
-    // A run the seller paused has neither ended nor failed: the row says no last result, and its runs say 已暂停 as a pause is said.
-    const last = helper?.state === "paused" ? undefined
-      : helper !== undefined && HELD[helper.state] !== undefined && time(helper[HELD[helper.state]]) !== undefined
-        ? { status: "running", at: time(helper[HELD[helper.state]]) }
-        : helper !== undefined && ENDED[helper.state] !== undefined && time(helper.ended ?? helper.at) !== undefined
-          ? { status: ENDED[helper.state], at: time(helper.ended ?? helper.at) }
-          : scheduled;
+    const runs = (Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at) })).filter((one) => one.at !== undefined);
+    // A task run in a named helper is drawn from its helper's runs alone: the one at work, else the last it ended, else none; a pause is
+    // neither an end nor a failure, so no last result. The scheduler's record of such a task says only that it handed a run over.
+    const helped = typeof facts.runner === "string" && facts.runner !== "cx";
+    const newest = runs.at(-1);
+    const last = helped
+      ? newest === undefined || newest.status === "paused" ? undefined : { status: newest.status === "running" || newest.status === "success" ? newest.status : "error", at: newest.at }
+      : facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at) } : undefined;
     // A key acts on the task its file names: the card's own id must agree with the name, or the row has no keys.
     const named = /^schedule-([A-Za-z0-9_-]{1,80})\.md$/.exec(file)?.[1];
     return ({ file, type: "schedule", id: named, agrees: named !== undefined && facts.id === named,
       name: typeof facts.name === "string" ? facts.name : "", schedule: facts.schedule && typeof facts.schedule === "object" ? facts.schedule : {},
       enabled: facts.enabled !== false, next: time(facts.next), last: last?.at === undefined ? undefined : last,
-      runs: (Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at) })).filter((one) => one.at !== undefined),
+      runs,
       owner: typeof facts.owner === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(facts.owner) ? facts.owner : undefined });
   }
   /** A row as its key draws it pressed, while the scheduler's command is out. */

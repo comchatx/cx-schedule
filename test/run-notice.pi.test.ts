@@ -179,8 +179,10 @@ it("three named runs due together: the mirror holds one running and two waiting 
       return line === undefined ? undefined : JSON.parse(line) as { state?: string };
     };
     const lastOf = (id: string): string | undefined => /^last: (.+)$/m.exec(pi.cards()[`schedule-${id}.md`] ?? "")?.[1];
-    await until(() => (ids.every((id) => lastOf(id)?.includes('"success"')) && ids.every((id) => helperOf(id) !== undefined) ? true : undefined), "three runs handed over");
-    // The scheduler says each was run; the mirror says what the helper did: one running, two waiting.
+    const handedOver = (id: string): boolean => (JSON.parse(readFileSync(join(pi.data, file), "utf8")) as { id: string; lastStatus?: string }[]).find((one) => one.id === id)?.lastStatus === "success";
+    await until(() => (ids.every(handedOver) && ids.every((id) => helperOf(id) !== undefined) ? true : undefined), "three runs handed over");
+    // The scheduler says each was run; a named card carries none of that as its last run, and the mirror says what the helper did.
+    expect(ids.map(lastOf)).toEqual([undefined, undefined, undefined]);
     expect(ids.map((id) => helperOf(id)?.state)).toEqual(["running", "waiting", "waiting"]);
     helper.finish();
     await until(() => (helperOf(ids[1]!)?.state === "running" ? true : undefined), "the second taken");
