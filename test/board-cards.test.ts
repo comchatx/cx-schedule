@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { boardCards, cardOf, cardText, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
+import { boardCards, cardOf, cardText, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, helperRun, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
 import { scratch } from "./pi.js";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -64,6 +64,21 @@ it("names who runs a task: the helper its prompt's first line names, its name th
   expect(cardOf(task({ name: "Buy Box guard", prompt: "helper: buy-box\nCheck." }))).toMatchObject({ runner: "buy-box", name: "Buy Box guard" });
   expect(cardText(named!)).toContain('\nrunner: "buy-box"\n');
   expect(cardText(cardOf(task())!)).toContain('\nrunner: "cx"\n');
+});
+
+it("carries beside the scheduler's last what the named helper did with the run: waiting, running, its end, or not started", () => {
+  const at = Date.parse("2026-12-11T09:00:00.000Z");
+  expect(helperRun({ version: 1, key: ID, agent: "buy-box", state: "waiting", at })).toEqual({ key: ID, run: { state: "waiting", since: "2026-12-11T09:00:00.000Z" } });
+  expect(helperRun({ version: 1, key: ID, agent: "buy-box", state: "running", at })).toEqual({ key: ID, run: { state: "running", started: "2026-12-11T09:00:00.000Z" } });
+  expect(helperRun({ version: 1, key: ID, agent: "buy-box", state: "done", at: at + 60_000, started: at })).toEqual({ key: ID, run: { state: "done", started: "2026-12-11T09:00:00.000Z", ended: "2026-12-11T09:01:00.000Z" } });
+  expect(helperRun({ version: 1, key: ID, agent: "buy-box", state: "not-started", at })).toEqual({ key: ID, run: { state: "not-started", at: "2026-12-11T09:00:00.000Z" } });
+  for (const bad of [{ version: 2, key: ID, state: "waiting", at }, { version: 1, state: "waiting", at }, { version: 1, key: ID, state: "waiting" }, undefined]) expect(helperRun(bad)).toBeUndefined();
+  const named = task({ prompt: "helper: buy-box\nCheck.", lastStatus: "success", lastRunAt: "2026-12-11T09:00:00.500Z" });
+  const card = cardOf(named, { state: "waiting", since: "2026-12-11T09:00:00.000Z" })!;
+  expect([card.last?.status, card.helper]).toEqual(["success", { state: "waiting", since: "2026-12-11T09:00:00.000Z" }]);
+  expect(cardText(card)).toContain('\nhelper: {"state":"waiting","since":"2026-12-11T09:00:00.000Z"}\n');
+  expect(cardOf(task(), { state: "waiting", since: "2026-12-11T09:00:00.000Z" })).not.toHaveProperty("helper");
+  expect(cardOf(named)).not.toHaveProperty("helper");
 });
 
 it("carries the task's history as the scheduler keeps it, each entry's status and start, the oldest first; an entry it would not write is left out", () => {
@@ -152,7 +167,7 @@ function hooked(box: ReturnType<typeof tree>, sent: string[] = []) {
   vi.stubEnv("CX_PERSON_FACTS", `Their board directory is ${box.person}/.`);
   const hooks = new Map<string, (event: unknown, ctx: unknown) => void>();
   const send = async (text: string): Promise<void> => { sent.push(text); };
-  boardCards({ sendUserMessage: send, sendMessage: send, on: (name: string, hook: (event: unknown, ctx: unknown) => void) => hooks.set(name, hook), registerCommand: () => undefined } as never);
+  boardCards({ sendUserMessage: send, sendMessage: send, on: (name: string, hook: (event: unknown, ctx: unknown) => void) => hooks.set(name, hook), registerCommand: () => undefined, events: { on: () => () => undefined } } as never);
   return {
     start: (sessionId = "conversation-a") => hooks.get("session_start")!({}, { cwd: box.root, sessionManager: { getSessionId: () => sessionId } }),
     stop: () => hooks.get("session_shutdown")!({}, {}),
@@ -184,7 +199,7 @@ it("at session start replaces the tab's cards by this conversation's, follows th
 it("does nothing in a helper's process", () => {
   vi.stubEnv("PI_SUBAGENT_CHILD", "1");
   const on = vi.fn();
-  boardCards({ on, registerCommand: () => undefined } as never);
+  boardCards({ on, registerCommand: () => undefined, events: { on: () => () => undefined } } as never);
   expect(on).not.toHaveBeenCalled();
 });
 
