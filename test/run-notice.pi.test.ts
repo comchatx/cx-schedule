@@ -19,6 +19,12 @@ async function withTask(pi: Awaited<ReturnType<typeof box>>): Promise<string> {
   const file = readdirSync(pi.data).find((one) => /^tasks-[0-9a-f]{64}\.json$/.test(one))!;
   return (JSON.parse(readFileSync(join(pi.data, file), "utf8")) as { id: string }[])[0]!.id;
 }
+/** The scheduler's record of a run, which it saves after handing the prompt over: a test ends once its writes have. */
+const recorded = (pi: Awaited<ReturnType<typeof box>>) => until(() => {
+  const file = readdirSync(pi.data).find((one) => /^tasks-[0-9a-f]{64}\.json$/.test(one));
+  const text = file === undefined ? "" : readFileSync(join(pi.data, file), "utf8");
+  return text.includes('"lastStatus": "success"') && !text.includes('"lastStatus": "running"') ? true : undefined;
+}, "the run recorded");
 const answered = (pi: Awaited<ReturnType<typeof box>>, words: string) =>
   until(() => ((pi.session.messages as readonly Said[]).some((one) => one.role === "assistant" && JSON.stringify(one.content).includes(words)) ? true : undefined), `cx's answer "${words}"`);
 
@@ -32,8 +38,7 @@ it("a scheduled run reaches cx as the package's notice under its heading, not as
     const said = pi.session.messages as readonly Said[];
     expect(said.filter((one) => one.role === "custom").map((one) => [one.customType, one.content])).toEqual([[RUN_TYPE, PROMPT]]);
     expect(users(pi.session)).toEqual(["check my price every weekday at 8:30"]);
-    const file = readdirSync(pi.data).find((one) => /^tasks-[0-9a-f]{64}\.json$/.test(one))!;
-    await until(() => (readFileSync(join(pi.data, file), "utf8").includes('"lastStatus": "success"') ? true : undefined), "the run recorded");
+    await recorded(pi);
   } finally {
     await pi.close();
   }
@@ -60,6 +65,7 @@ it("a run in a helper's process is left as the scheduler sends it", async () => 
     pi.faux.setResponses([fauxAssistantMessage([fauxText("Done there.")])]);
     await pi.session.prompt(`/cron run ${id}`);
     await answered(pi, "Done there.");
+    await recorded(pi);
     expect(users(pi.session)).toEqual(["check my price every weekday at 8:30", PROMPT]);
     expect((pi.session.messages as readonly Said[]).filter((one) => one.role === "custom")).toEqual([]);
   } finally {
@@ -92,10 +98,9 @@ it("a run whose prompt names a helper goes to that helper by cx-subagents, the r
     const before = assistants(pi);
     await pi.session.prompt(`/cron run ${id}`);
     await until(() => (got.length > 0 ? true : undefined), "the helper's request");
-    const file = readdirSync(pi.data).find((one) => /^tasks-[0-9a-f]{64}\.json$/.test(one))!;
-    await until(() => (readFileSync(join(pi.data, file), "utf8").includes('"lastStatus": "success"') ? true : undefined), "the run recorded");
+    await recorded(pi);
     await new Promise((done) => setTimeout(done, 300));
-    expect(got).toEqual([{ version: 1, agent: "buy-box", task: "Buy Box check of B0EXAMPLE1.", taken: true }]);
+    expect(got).toEqual([{ version: 1, agent: "buy-box", task: "Buy Box check of B0EXAMPLE1.", key: id, taken: true }]);
     expect(assistants(pi)).toBe(before);
     expect((pi.session.messages as readonly Said[]).filter((one) => one.role === "custom")).toEqual([]);
     expect(users(pi.session)).toEqual(["guard B0EXAMPLE1's Buy Box every hour"]);
@@ -111,6 +116,7 @@ it("without cx-subagents, a run whose prompt names a helper goes to cx as any ru
     pi.faux.setResponses([fauxAssistantMessage([fauxText("B0EXAMPLE1 holds the Buy Box.")])]);
     await pi.session.prompt(`/cron run ${id}`);
     await answered(pi, "B0EXAMPLE1 holds the Buy Box.");
+    await recorded(pi);
     expect((pi.session.messages as readonly Said[]).filter((one) => one.role === "custom").map((one) => [one.customType, one.content])).toEqual([[RUN_TYPE, NAMED]]);
   } finally {
     await pi.close();

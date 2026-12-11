@@ -2,7 +2,7 @@
 
 ## 0.9.0
 
-- A task whose prompt's first line is `helper: <agent>` runs in that helper, the rest its task: the run goes to `@comchatx/cx-subagents` on the session's bus with no turn of cx's. Without cx-subagents it goes to cx as any run. The run's end wakes cx once, as any helper's does.
+- A task whose prompt's first line is `helper: <agent>` runs in that helper, the rest its task: the run goes to `@comchatx/cx-subagents` on the session's bus, with the task's id as its key, and no turn of cx's. A run that meets its helper busy waits in cx-subagents' line. Without cx-subagents it goes to cx as any run. The run's end wakes cx once, as any helper's does.
 - Each card carries `runner`, the helper's agent or `cx`; the page draws none yet. A task with no name is named by its task's first line, not by the helper line.
 - `comchatx.builds` names `@comchatx/cx-subagents` as optional.
 - DEVELOPING says what the seller meets: the scheduler's English notices, a run dropped while the chat is held, and a missed time not run later.

@@ -1,14 +1,14 @@
 import { join } from "node:path";
 import { isProjectTrusted } from "@amaster.ai/pi-shared/settings";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { CHILD, conversationKey, dataDirOf, namedHelper, readTasks } from "./board-cards.js";
+import { CHILD, conversationKey, dataDirOf, namedHelper, readTasks, type Stored } from "./board-cards.js";
 
 /** The type pi records a scheduled run under; the chat heads it by the package's `comchatx.notices`. */
 export const RUN_TYPE = "cx-schedule.run";
 
 /**
- * cx-subagents' request to start a named helper's job, on the session's bus: it comes back `taken` where that package is installed
- * (its `DEVELOPING.md`, "A job another package asks for").
+ * cx-subagents' request to start a named helper's job, `{ version: 1, agent, task, key }`, the key the task's id, on the session's bus:
+ * it comes back `taken` where that package is installed (its `DEVELOPING.md`, "A job another package asks for").
  */
 export const HELPER_RUN = "cx-subagents:run:v1";
 
@@ -17,7 +17,12 @@ export const HELPER_RUN = "cx-subagents:run:v1";
  * now. The scheduler writes `running` before it hands the prompt over, and hands it over as an extension's message.
  */
 export function isRun(dataDir: string, conversation: string, words: string): boolean {
-  return readTasks(join(dataDir, `tasks-${conversation}.json`)).some((task) =>
+  return runOf(dataDir, conversation, words) !== undefined;
+}
+
+/** The task whose run the words are, as `isRun` finds it; none where they are no run of this conversation's. */
+export function runOf(dataDir: string, conversation: string, words: string): Stored | undefined {
+  return readTasks(join(dataDir, `tasks-${conversation}.json`)).find((task) =>
     typeof task === "object" && task !== null && task.lastStatus === "running" && task.prompt === words);
 }
 
@@ -35,10 +40,12 @@ export function runNotice(pi: ExtensionAPI): void {
   });
   pi.on("session_shutdown", () => { held = undefined; });
   pi.on("input", (event) => {
-    if (event.source !== "extension" || event.images !== undefined || held === undefined || !isRun(held.dataDir, held.conversation, event.text)) return { action: "continue" };
+    const run = event.source !== "extension" || event.images !== undefined || held === undefined ? undefined : runOf(held.dataDir, held.conversation, event.text);
+    if (run === undefined) return { action: "continue" };
     const named = namedHelper(event.text);
     if (named !== undefined) {
-      const request: { version: 1; agent: string; task: string; taken?: boolean } = { version: 1, ...named };
+      // The task's id is its key: a task already waiting for its helper is not added again.
+      const request: { version: 1; agent: string; task: string; key: string; taken?: boolean } = { version: 1, ...named, key: String(run.id) };
       pi.events.emit(HELPER_RUN, request);
       if (request.taken === true) return { action: "handled" };
     }
