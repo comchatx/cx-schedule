@@ -14,6 +14,18 @@ export const CHILD = "PI_SUBAGENT_CHILD";
 export const COMMAND = "cx-background";
 /** The scheduler's own settings key, where the box points its `dataDir`. */
 export const SETTINGS_KEY = "pi-scheduler";
+/**
+ * A task whose prompt's first line is `helper: <agent>` runs in that helper, the rest of the prompt its task: the scheduler's one record
+ * holds both, so cx changes them together. A prompt without that line is cx's.
+ */
+const NAMED = /^helper:[ \t]*([A-Za-z0-9][A-Za-z0-9._-]*)[ \t]*\r?\n([\s\S]*\S[\s\S]*)$/;
+/** The runner of a task with no helper named: cx itself. */
+export const CX = "cx";
+/** The helper a prompt names on its first line and the task after it; none where it names none. */
+export function namedHelper(prompt: unknown): { readonly agent: string; readonly task: string } | undefined {
+  const named = typeof prompt === "string" ? NAMED.exec(prompt) : null;
+  return named === null ? undefined : { agent: named[1]!, task: named[2]!.replace(/^\s+/, "") };
+}
 /** A card of this package's in the tab; the tab's other files are not this package's. */
 const PREFIX = "schedule-";
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -32,6 +44,8 @@ export type Card = {
   readonly name: string;
   readonly schedule: { readonly type: string; readonly expr: string };
   readonly enabled: boolean;
+  /** Who runs it: the helper its prompt's first line names, else `cx`. */
+  readonly runner: string;
   readonly next?: string;
   readonly last?: { readonly status: "running" | "success" | "error"; readonly at: string };
   /** What the scheduler keeps of the task's history (at most 25, the oldest first): each run, pause and resume, with when it began. */
@@ -107,20 +121,21 @@ const runsOf = (task: Stored): Run[] => history(task).flatMap((one) => {
 /** A task's card, or none where the stored task has no id a file can carry. */
 export function cardOf(task: Stored): Card | undefined {
   if (typeof task !== "object" || task === null || typeof task.id !== "string" || !ID.test(task.id)) return undefined;
-  const name = text(task.name)?.trim() ?? (text(task.prompt)?.trim().split(/\r?\n/)[0]?.trim() ?? "");
+  const named = namedHelper(task.prompt);
+  const name = text(task.name)?.trim() ?? (text(named?.task ?? task.prompt)?.trim().split(/\r?\n/)[0]?.trim() ?? "");
   const enabled = task.enabled !== false;
   const next = enabled ? when(task.nextRunAt) : undefined;
   const last = lastOf(task);
   return {
     file: `${PREFIX}${task.id}.md`, id: task.id, name,
     schedule: { type: typeof task.type === "string" ? task.type : "", expr: typeof task.schedule === "string" ? task.schedule.trim() : "" },
-    enabled, ...(next === undefined ? {} : { next }), ...(last === undefined ? {} : { last }), runs: runsOf(task),
+    enabled, runner: named?.agent ?? CX, ...(next === undefined ? {} : { next }), ...(last === undefined ? {} : { last }), runs: runsOf(task),
   };
 }
 
 /** The card's file: its facts in its front matter, one a line, each as JSON. */
 export function cardText(card: Card): string {
-  const facts: [string, unknown][] = [["kind", "task"], ["type", "schedule"], ["id", card.id], ["name", card.name], ["schedule", card.schedule], ["enabled", card.enabled]];
+  const facts: [string, unknown][] = [["kind", "task"], ["type", "schedule"], ["id", card.id], ["name", card.name], ["schedule", card.schedule], ["enabled", card.enabled], ["runner", card.runner]];
   if (card.next !== undefined) facts.push(["next", card.next]);
   if (card.last !== undefined) facts.push(["last", card.last]);
   facts.push(["runs", card.runs]);

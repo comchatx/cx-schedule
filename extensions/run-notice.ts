@@ -1,10 +1,16 @@
 import { join } from "node:path";
 import { isProjectTrusted } from "@amaster.ai/pi-shared/settings";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { CHILD, conversationKey, dataDirOf, readTasks } from "./board-cards.js";
+import { CHILD, conversationKey, dataDirOf, namedHelper, readTasks } from "./board-cards.js";
 
 /** The type pi records a scheduled run under; the chat heads it by the package's `comchatx.notices`. */
 export const RUN_TYPE = "cx-schedule.run";
+
+/**
+ * cx-subagents' request to start a named helper's job, on the session's bus: it comes back `taken` where that package is installed
+ * (its `DEVELOPING.md`, "A job another package asks for").
+ */
+export const HELPER_RUN = "cx-subagents:run:v1";
 
 /**
  * Whether the words are a scheduled run's: the prompt of a task of this conversation that its file shows as handing its prompt to cx
@@ -17,7 +23,9 @@ export function isRun(dataDir: string, conversation: string, words: string): boo
 
 /**
  * A scheduled run goes to cx as the package's notice, under its heading, not as a message the seller wrote: the scheduler's prompt is
- * taken at pi's `input` and sent again by `sendMessage`, which starts a turn as the scheduler's would, after any turn under way.
+ * taken at pi's `input` and sent again by `sendMessage`, which starts a turn as the scheduler's would, after any turn under way. A run
+ * whose prompt names a helper on its first line goes to that helper instead, by cx-subagents, with no turn of cx's; where cx-subagents
+ * does not take it, it goes to cx as any run.
  */
 export function runNotice(pi: ExtensionAPI): void {
   if (process.env[CHILD] === "1") return;
@@ -28,6 +36,12 @@ export function runNotice(pi: ExtensionAPI): void {
   pi.on("session_shutdown", () => { held = undefined; });
   pi.on("input", (event) => {
     if (event.source !== "extension" || event.images !== undefined || held === undefined || !isRun(held.dataDir, held.conversation, event.text)) return { action: "continue" };
+    const named = namedHelper(event.text);
+    if (named !== undefined) {
+      const request: { version: 1; agent: string; task: string; taken?: boolean } = { version: 1, ...named };
+      pi.events.emit(HELPER_RUN, request);
+      if (request.taken === true) return { action: "handled" };
+    }
     pi.sendMessage({ customType: RUN_TYPE, content: event.text, display: true }, { triggerTurn: true, deliverAs: "followUp" });
     return { action: "handled" };
   });
