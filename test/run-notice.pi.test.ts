@@ -194,32 +194,53 @@ it("three named runs due together: the mirror holds one running and two waiting 
   }
 }, 30_000);
 
-it("the next due time of a task whose helper still works is one occurrence: the card keeps one run, the helper's state, and ✓ only at its end", async () => {
+it("a named task's skipped fire is never drawn as a run: running, then done, then the next real run; a task cx runs keeps the scheduler's runs", async () => {
   const helper = line();
   const pi = await box([runNotice, boardCards, helper.extension]);
   try {
     pi.faux.setResponses([
-      fauxAssistantMessage([fauxToolCall("scheduler_create", { name: "Guard A", prompt: "helper: buy-box\nBuy Box check of B0A.", type: "interval", schedule: "1h" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall("scheduler_create", { name: "Guard A", prompt: "helper: buy-box\nBuy Box check of B0A.", type: "interval", schedule: "1m" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxText("Set.")]),
+      fauxAssistantMessage([fauxToolCall("scheduler_create", { name: "Plain", prompt: PROMPT, type: "interval", schedule: "1m" })], { stopReason: "toolUse" }),
       fauxAssistantMessage([fauxText("Set.")]),
     ]);
-    await pi.session.prompt("guard B0A every hour");
+    await pi.session.prompt("guard B0A every minute");
+    await pi.session.prompt("check my price every minute");
     const file = readdirSync(pi.data).find((one) => /^tasks-[0-9a-f]{64}\.json$/.test(one))!;
-    const id = (JSON.parse(readFileSync(join(pi.data, file), "utf8")) as { id: string }[])[0]!.id;
-    const fact = (key: string): unknown => { const line = new RegExp(`^${key}: (.+)$`, "m").exec(pi.cards()[`schedule-${id}.md`] ?? "")?.[1]; return line === undefined ? undefined : JSON.parse(line); };
-    const handed = (): number => (JSON.parse(readFileSync(join(pi.data, file), "utf8")) as { runHistory?: { status: string }[] }[])[0]!.runHistory?.filter((one) => one.status === "success").length ?? 0;
-    await pi.session.prompt(`/cron run ${id}`);
-    await until(() => (handed() === 1 && (fact("helper") as { state?: string } | undefined)?.state === "running" ? true : undefined), "the first run at work");
-    // The next due time, while the first still works: the scheduler records a second handoff; the card keeps one run.
-    await new Promise((done) => setTimeout(done, 1_200));
-    await pi.session.prompt(`/cron run ${id}`);
-    await until(() => (handed() === 2 ? true : undefined), "the second handoff recorded by the scheduler");
+    const stored = () => JSON.parse(readFileSync(join(pi.data, file), "utf8")) as { id: string; name: string; runHistory?: { status: string; createdAt: string }[] }[];
+    const [a, plain] = ["Guard A", "Plain"].map((name) => stored().find((one) => one.name === name)!.id) as [string, string];
+    const runs = (id: string): { status: string; at: string }[] => JSON.parse(/^runs: (.+)$/m.exec(pi.cards()[`schedule-${id}.md`] ?? "")?.[1] ?? "[]") as { status: string; at: string }[];
+    const handoffs = (id: string): string[] => (stored().find((one) => one.id === id)!.runHistory ?? []).filter((one) => one.status === "success").map((one) => one.createdAt);
+    const skippedNever = (): void => { const skipped = handoffs(a)[1]; if (skipped !== undefined) expect(runs(a).some((one) => one.status === "success" && one.at === skipped)).toBe(false); };
+    await pi.session.prompt(`/cron run ${a}`);
+    await until(() => (runs(a).map((one) => one.status).join() === "running" ? true : undefined), "the first check at work");
+    // The next minute's fire, while the first check works: the scheduler records a handoff; the helper starts nothing.
+    await new Promise((done) => setTimeout(done, 1_100));
+    await pi.session.prompt(`/cron run ${a}`);
+    await until(() => (handoffs(a).length === 2 ? true : undefined), "the skipped fire recorded by the scheduler");
     await new Promise((done) => setTimeout(done, 200));
-    expect((fact("runs") as unknown[]).length).toBe(1);
-    expect((fact("helper") as { state?: string }).state).toBe("running");
+    expect(runs(a).map((one) => one.status)).toEqual(["running"]);
+    skippedNever();
     helper.finish();
-    await until(() => ((fact("helper") as { state?: string } | undefined)?.state === "done" ? true : undefined), "the run's end");
-    expect((fact("runs") as unknown[]).length).toBe(1);
+    await until(() => (runs(a).map((one) => one.status).join() === "success" ? true : undefined), "the first check done");
+    skippedNever();
+    // A later real occurrence: done, then the new one at work, then both done; the skipped minute is never a run.
+    await new Promise((done) => setTimeout(done, 1_100));
+    await pi.session.prompt(`/cron run ${a}`);
+    await until(() => (runs(a).map((one) => one.status).join() === "success,running" ? true : undefined), "the next check at work");
+    skippedNever();
+    helper.finish();
+    await until(() => (runs(a).map((one) => one.status).join() === "success,success" ? true : undefined), "the next check done");
+    skippedNever();
+    expect(handoffs(a)).toHaveLength(3);
+    // A task cx runs itself is drawn from the scheduler's own record, as before.
+    pi.faux.setResponses([fauxAssistantMessage([fauxText("$19.99.")])]);
+    await pi.session.prompt(`/cron run ${plain}`);
+    await answered(pi, "$19.99.");
+    await recorded(pi);
+    await until(() => (runs(plain).map((one) => one.status).join() === "success" ? true : undefined), "the plain task's run");
+    expect(runs(plain).map((one) => one.at)).toEqual(handoffs(plain));
   } finally {
     await pi.close();
   }
-}, 30_000);
+}, 40_000);

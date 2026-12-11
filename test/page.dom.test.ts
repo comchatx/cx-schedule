@@ -143,30 +143,27 @@ it("a run in a named helper is drawn as the helper stands: waiting in its line o
   expect(rows(p.document).find((one) => one[0] === "guard-b")![3]).toEqual(["done", "todo"]);
 });
 
-it("a named task's runs say of the run handed to its helper what the helper did: running until its end, failed when stopped or failed, 已暂停 when paused", async () => {
+it("a named task's runs are drawn as the card holds them, its helper's: the run at work as running, ended runs done, failed, or 已暂停", async () => {
   const handed = at(3, 9, 0);
-  const runs: Card["runs"] = [{ status: "success", at: at(3, 8, 0) }, { status: "success", at: handed }];
-  const named = (id: string, helper: Card["helper"]) => card(id, { name: id, runner: "buy-box", last: { status: "success", at: handed }, runs, ...(helper === undefined ? {} : { helper }) });
+  const named = (id: string, helper: Card["helper"], runs: Card["runs"]) => card(id, { name: id, runner: "buy-box", last: { status: "success", at: handed }, runs, ...(helper === undefined ? {} : { helper }) });
+  const before = { status: "success" as const, at: at(3, 8, 1) };
   const p = page([
-    named("waits", { state: "waiting", since: handed }),
-    named("works", { state: "running", started: handed }),
-    named("ended", { state: "done", started: handed, ended: at(3, 9, 2) }),
-    named("halted", { state: "stopped", started: handed, ended: at(3, 9, 3) }),
-    named("held", { state: "paused", started: handed, ended: at(3, 9, 4) }),
+    named("waits", { state: "waiting", since: handed }, [before, { status: "running", at: handed }]),
+    named("ended", { state: "done", started: handed, ended: at(3, 9, 2) }, [before, { status: "success", at: at(3, 9, 2) }]),
+    named("halted", { state: "stopped", started: handed, ended: at(3, 9, 3) }, [before, { status: "error", at: at(3, 9, 3) }]),
+    named("held", { state: "paused", started: handed, ended: at(3, 9, 4) }, [before, { status: "paused", at: at(3, 9, 4) }]),
   ]);
   await settle();
   const open = (id: string) => (p.row(id).querySelector('[data-act="runs"]') as unknown as { click(): void }).click();
   const lines = (id: string) => [...p.row(id).querySelectorAll(".tk-runs > li")].map((one) => [one.querySelector(".tk-mark")?.getAttribute("data-step") ?? null, one.textContent]);
-  for (const id of ["waits", "works", "ended", "halted", "held"]) open(id);
+  for (const id of ["waits", "ended", "halted", "held"]) open(id);
   await settle();
-  expect(["waits", "works", "ended", "halted", "held"].map((id) => lines(id)[0])).toEqual([
-    ["now", "09:00 正在运行"], ["now", "09:00 正在运行"], ["done", "09:00 已完成"], ["failed", "09:00 失败"], ["todo", "09:00 已暂停"],
+  expect(["waits", "ended", "halted", "held"].map((id) => lines(id))).toEqual([
+    [["now", "09:00 正在运行"], ["done", "08:01 已完成"]], [["done", "09:02 已完成"], ["done", "08:01 已完成"]],
+    [["failed", "09:03 失败"], ["done", "08:01 已完成"]], [["todo", "09:04 已暂停"], ["done", "08:01 已完成"]],
   ]);
-  // The run before is as the scheduler recorded it.
-  expect(lines("waits")[1]).toEqual(["done", "08:00 已完成"]);
-  // The row: stopped as failed; paused with no last result, as the runs say it was paused.
   const facts = (id: string) => [p.row(id).getAttribute("data-state"), [...p.row(id).querySelectorAll(".tk-facts .tk-mark")].map((mark) => mark.getAttribute("data-step"))];
-  expect([facts("halted"), facts("held")]).toEqual([["failed", ["failed", "todo"]], ["waiting", ["todo"]]]);
+  expect([facts("waits"), facts("halted"), facts("held")]).toEqual([["running", ["now", "todo"]], ["failed", ["failed", "todo"]], ["waiting", ["todo"]]]);
 });
 
 it("▶ calls the scheduler's own /cron run with the task's id and turns while pi has it; handled, the package's sync, then the row as the tab reads it, and the card says the rest", async () => {

@@ -48,6 +48,25 @@ export function helperRun(data: unknown): { readonly key: string; readonly run: 
   return { key, run: { state, ...(typeof started === "number" && Number.isFinite(started) ? { started: iso(started) } : {}), ended: iso(at) } };
 }
 /** A card of this package's in the tab; the tab's other files are not this package's. */
+const CARD_FILE = /^schedule-([A-Za-z0-9_-]{1,80})\.md$/;
+/** The ended runs each named task's card in the tab holds, by the task's id; a run at work is not among them. */
+export function readHelped(dir: string): Map<string, Run[]> {
+  const found = new Map<string, Run[]>();
+  let names: string[];
+  try { names = readdirSync(dir); } catch { return found; }
+  for (const name of names) {
+    const id = CARD_FILE.exec(name)?.[1];
+    if (id === undefined) continue;
+    let body: string;
+    try { body = readFileSync(join(dir, name), "utf8"); } catch { continue; }
+    const line = (key: string): unknown => { try { return JSON.parse(new RegExp(`^${key}: (.+)$`, "m").exec(body)?.[1] ?? "null"); } catch { return null; } };
+    const runner = line("runner");
+    const runs = line("runs");
+    if (typeof runner !== "string" || runner === CX || !Array.isArray(runs)) continue;
+    found.set(id, runs.filter((one): one is Run => typeof one?.at === "string" && (one.status === "success" || one.status === "error" || one.status === "paused")));
+  }
+  return found;
+}
 const PREFIX = "schedule-";
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 const PERSON = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -141,19 +160,28 @@ const runsOf = (task: Stored): Run[] => history(task).flatMap((one) => {
   return typeof one?.status === "string" && KEPT.has(one.status) && at !== undefined ? [{ status: one.status as Run["status"], at }] : [];
 });
 
-/** A task's card, or none where the stored task has no id a file can carry. */
+/** What a named task's helper did: its present run, as cx-subagents last said it, and the runs it ended, the oldest first. */
+export type Helped = { readonly now?: HelperRun; readonly runs: readonly Run[] };
+/** How many of a helper's ended runs a card keeps, as many as the scheduler keeps of a task's history. */
+const HELPED_KEPT = 25;
+/** A helper's end as a run on the card: done is done; paused is paused; any other end failed. */
+export const endedRun = (run: HelperRun): Run | undefined => {
+  const at = run.ended ?? run.at;
+  if (at === undefined || run.state === "waiting" || run.state === "running") return undefined;
+  return { status: run.state === "done" ? "success" : run.state === "paused" ? "paused" : "error", at };
+};
 /**
- * A task has one occurrence at a time: while it waits or works in its helper, cx-subagents starts no second one, but the scheduler still
- * records a run at each due time. Those records, after the occurrence came due and before its run ended, are not runs and are left out.
+ * A named task's runs are its helper's: each run the helper ended, then the one waiting or at work. The scheduler's records of such a
+ * task say it handed the run over, not that the run was done, and are not drawn.
  */
-function ownRuns(runs: readonly Run[], helper: HelperRun | undefined): Run[] {
-  const from = helper?.since === undefined ? NaN : Date.parse(helper.since) + 1_000;
-  if (!Number.isFinite(from)) return [...runs];
-  const to = helper?.ended === undefined ? Infinity : Date.parse(helper.ended);
-  return runs.filter((one) => !((one.status === "success" || one.status === "running") && Date.parse(one.at) > from && Date.parse(one.at) <= to));
+function helperRuns(helped: Helped | undefined): Run[] {
+  const now = helped?.now;
+  const at = now?.state === "running" ? now.started ?? now.since : now?.state === "waiting" ? now.since : undefined;
+  return [...(helped?.runs ?? []), ...(at === undefined ? [] : [{ status: "running" as const, at }])].slice(-HELPED_KEPT);
 }
 
-export function cardOf(task: Stored, helper?: HelperRun): Card | undefined {
+/** A task's card, or none where the stored task has no id a file can carry. */
+export function cardOf(task: Stored, helped?: Helped): Card | undefined {
   if (typeof task !== "object" || task === null || typeof task.id !== "string" || !ID.test(task.id)) return undefined;
   const named = namedHelper(task.prompt);
   const name = text(task.name)?.trim() ?? (text(named?.task ?? task.prompt)?.trim().split(/\r?\n/)[0]?.trim() ?? "");
@@ -163,8 +191,8 @@ export function cardOf(task: Stored, helper?: HelperRun): Card | undefined {
   return {
     file: `${PREFIX}${task.id}.md`, id: task.id, name,
     schedule: { type: typeof task.type === "string" ? task.type : "", expr: typeof task.schedule === "string" ? task.schedule.trim() : "" },
-    enabled, runner: named?.agent ?? CX, ...(next === undefined ? {} : { next }), ...(last === undefined ? {} : { last }), runs: named === undefined ? runsOf(task) : ownRuns(runsOf(task), helper),
-    ...(named === undefined || helper === undefined ? {} : { helper }),
+    enabled, runner: named?.agent ?? CX, ...(next === undefined ? {} : { next }), ...(last === undefined ? {} : { last }), runs: named === undefined ? runsOf(task) : helperRuns(helped),
+    ...(named === undefined || helped?.now === undefined ? {} : { helper: helped.now }),
   };
 }
 
@@ -223,7 +251,7 @@ function keep(dir: string, wanted: ReadonlyMap<string, string>, mine: (body: str
  * On the person's own tab a card whose task is not wanted there is removed; on the organisation's, only a card whose `owner` is this
  * person. No other task file is read; the tabs' files that are not the package's cards are left alone.
  */
-export function mirror(tasks: string, person: string, organisation?: { readonly dir: string; readonly moved: string }, helpers: ReadonlyMap<string, HelperRun> = new Map()): void {
+export function mirror(tasks: string, person: string, organisation?: { readonly dir: string; readonly moved: string }, helpers: ReadonlyMap<string, Helped> = new Map()): void {
   const moved = organisation === undefined ? new Set<string>() : readMoved(organisation.moved);
   const all = readTasks(tasks).flatMap((task) => cardOf(task, typeof task?.id === "string" ? helpers.get(task.id) : undefined) ?? []);
   const me = basename(person);
@@ -237,7 +265,7 @@ export function mirror(tasks: string, person: string, organisation?: { readonly 
  * refuses: where the person is not a member of an organisation, where the conversation holds no such task, and where the organisation's
  * board does not take the card or the record is not written, the task then left on the person's own board.
  */
-export function move(dataDir: string, sessionId: string, id: string, person: string | undefined, helpers: ReadonlyMap<string, HelperRun> = new Map()): string | undefined {
+export function move(dataDir: string, sessionId: string, id: string, person: string | undefined, helpers: ReadonlyMap<string, Helped> = new Map()): string | undefined {
   const org = organisationDir();
   if (org === undefined || person === undefined) return "Not a member of an organisation.";
   const tasks = tasksFile(dataDir, sessionId);
@@ -265,8 +293,11 @@ export function move(dataDir: string, sessionId: string, id: string, person: str
 export function boardCards(pi: ExtensionAPI): void {
   if (process.env[CHILD] === "1") return;
   let watcher: FSWatcher | undefined;
-  /** What the helper did with each task's last run, by the task's id, as cx-subagents said it in this conversation; gone at a reload. */
-  const helpers = new Map<string, HelperRun>();
+  /**
+   * What each named task's helper did, by the task's id: its present run as cx-subagents said it, and its ended runs, read back at each
+   * session start from the cards this package wrote, so a reload keeps them.
+   */
+  const helpers = new Map<string, Helped>();
   let follow: (() => void) | undefined;
   const end = (): void => { watcher?.close(); watcher = undefined; follow = undefined; };
   pi.events.on(HELPER_STATE, (data) => {
@@ -274,7 +305,10 @@ export function boardCards(pi: ExtensionAPI): void {
     if (said === undefined) return;
     // One occurrence's states keep the time it came due; a new `waiting` is a new occurrence.
     const before = helpers.get(said.key);
-    helpers.set(said.key, said.run.state === "waiting" || before?.since === undefined ? said.run : { ...said.run, since: before.since });
+    const now = said.run.state === "waiting" || before?.now?.since === undefined ? said.run : { ...said.run, since: before.now.since };
+    const ended = endedRun(now);
+    const runs = ended === undefined || before?.runs.some((one) => one.at === ended.at) === true ? before?.runs ?? [] : [...(before?.runs ?? []), ended].slice(-HELPED_KEPT);
+    helpers.set(said.key, { now, runs });
     follow?.();
   });
   pi.on("session_start", (_event, ctx) => {
@@ -287,6 +321,10 @@ export function boardCards(pi: ExtensionAPI): void {
     const org = organisationDir();
     const organisation = org === undefined ? undefined : { dir: org, moved: movedFile(dataDir, session) };
     mkdirSync(dataDir, { recursive: true });
+    // A named task's ended runs, as the cards hold them from before this start.
+    for (const dir of [join(person, TAB), ...(org === undefined ? [] : [join(org, TAB)])]) {
+      for (const [id, runs] of readHelped(dir)) if (!helpers.has(id)) helpers.set(id, { runs });
+    }
     const write = (): void => { try { mirror(tasks, person, organisation, helpers); } catch { /* mended at the next change */ } };
     follow = write;
     try {

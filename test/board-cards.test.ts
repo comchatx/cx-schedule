@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { boardCards, cardOf, cardText, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, helperRun, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
+import { boardCards, cardOf, cardText, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, helperRun, endedRun, readHelped, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
 import { scratch } from "./pi.js";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -74,25 +74,37 @@ it("carries beside the scheduler's last what the named helper did with the run: 
   expect(helperRun({ version: 1, key: ID, agent: "buy-box", state: "not-started", at })).toEqual({ key: ID, run: { state: "not-started", at: "2026-12-11T09:00:00.000Z" } });
   for (const bad of [{ version: 2, key: ID, state: "waiting", at }, { version: 1, state: "waiting", at }, { version: 1, key: ID, state: "waiting" }, undefined]) expect(helperRun(bad)).toBeUndefined();
   const named = task({ prompt: "helper: buy-box\nCheck.", lastStatus: "success", lastRunAt: "2026-12-11T09:00:00.500Z" });
-  const card = cardOf(named, { state: "waiting", since: "2026-12-11T09:00:00.000Z" })!;
+  const card = cardOf(named, { now: { state: "waiting", since: "2026-12-11T09:00:00.000Z" }, runs: [] })!;
   expect([card.last?.status, card.helper]).toEqual(["success", { state: "waiting", since: "2026-12-11T09:00:00.000Z" }]);
   expect(cardText(card)).toContain('\nhelper: {"state":"waiting","since":"2026-12-11T09:00:00.000Z"}\n');
-  expect(cardOf(task(), { state: "waiting", since: "2026-12-11T09:00:00.000Z" })).not.toHaveProperty("helper");
+  expect(cardOf(task(), { now: { state: "waiting", since: "2026-12-11T09:00:00.000Z" }, runs: [] })).not.toHaveProperty("helper");
   expect(cardOf(named)).not.toHaveProperty("helper");
 });
 
-it("a named task's runs leave out the handoffs the scheduler records while its occurrence still waits or works: one occurrence, one run", () => {
-  const first = "2026-12-11T09:00:00.000Z", second = "2026-12-11T10:00:00.000Z", after = "2026-12-11T11:00:00.000Z";
-  const history = [{ id: "1", status: "success", message: "Run completed", createdAt: first }, { id: "2", status: "success", message: "Run completed", createdAt: second }];
-  const named = task({ prompt: "helper: buy-box\nCheck.", lastStatus: "success", lastRunAt: second, runHistory: history });
-  const since = "2026-12-11T09:00:00.010Z";
-  expect(cardOf(named, { state: "running", since, started: "2026-12-11T09:00:01.000Z" })!.runs).toEqual([{ status: "success", at: first }]);
-  expect(cardOf(named, { state: "done", since, started: "2026-12-11T09:00:01.000Z", ended: "2026-12-11T10:30:00.000Z" })!.runs).toEqual([{ status: "success", at: first }]);
-  // A run recorded after the occurrence ended is the next occurrence's, and stays.
-  const later = task({ prompt: "helper: buy-box\nCheck.", runHistory: [...history, { id: "3", status: "success", message: "Run completed", createdAt: after }] });
-  expect(cardOf(later, { state: "done", since, started: "2026-12-11T09:00:01.000Z", ended: "2026-12-11T10:30:00.000Z" })!.runs.map((one) => one.at)).toEqual([first, after]);
-  // A task cx runs itself keeps every run.
-  expect(cardOf(task({ runHistory: history }), { state: "running", since })!.runs).toHaveLength(2);
+it("a named task's runs are its helper's: the runs it ended and the one at work; the scheduler's handoffs are not drawn as runs", () => {
+  const first = "2026-12-11T09:00:00.000Z", skipped = "2026-12-11T09:01:00.000Z", next = "2026-12-11T09:02:00.000Z";
+  // The scheduler records a run at each minute, the skipped one too.
+  const history = [first, skipped, next].map((createdAt, n) => ({ id: String(n), status: "success", message: "Run completed", createdAt }));
+  const named = task({ prompt: "helper: buy-box\nCheck.", lastStatus: "success", lastRunAt: next, runHistory: history });
+  expect(cardOf(named, { now: { state: "running", since: first, started: "2026-12-11T09:00:01.000Z" }, runs: [] })!.runs).toEqual([{ status: "running", at: "2026-12-11T09:00:01.000Z" }]);
+  const done = { status: "success" as const, at: "2026-12-11T09:01:30.000Z" };
+  expect(cardOf(named, { now: { state: "done", since: first, started: "2026-12-11T09:00:01.000Z", ended: done.at }, runs: [done] })!.runs).toEqual([done]);
+  expect(cardOf(named, { now: { state: "running", since: next, started: "2026-12-11T09:02:01.000Z" }, runs: [done] })!.runs).toEqual([done, { status: "running", at: "2026-12-11T09:02:01.000Z" }]);
+  // With nothing heard of its helper, a named task draws no runs; a task cx runs itself keeps the scheduler's.
+  expect(cardOf(named)!.runs).toEqual([]);
+  expect(cardOf(task({ runHistory: history }))!.runs).toHaveLength(3);
+  expect([endedRun({ state: "failed", ended: next }), endedRun({ state: "stopped", ended: next }), endedRun({ state: "paused", ended: next }), endedRun({ state: "running", started: next })])
+    .toEqual([{ status: "error", at: next }, { status: "error", at: next }, { status: "paused", at: next }, undefined]);
+});
+
+it("reads back the ended runs of the named tasks' cards in a tab, not a task cx runs nor a run at work", () => {
+  const { tab } = tree({});
+  mkdirSync(tab, { recursive: true });
+  writeFileSync(join(tab, "schedule-a1.md"), '---\nkind: "task"\nrunner: "buy-box"\nruns: [{"status":"success","at":"2026-12-11T09:00:00.000Z"},{"status":"running","at":"2026-12-11T09:02:00.000Z"}]\n---\n');
+  writeFileSync(join(tab, "schedule-b2.md"), '---\nkind: "task"\nrunner: "cx"\nruns: [{"status":"success","at":"2026-12-11T09:00:00.000Z"}]\n---\n');
+  writeFileSync(join(tab, "notes.md"), "a seller's file");
+  expect([...readHelped(tab)]).toEqual([["a1", [{ status: "success", at: "2026-12-11T09:00:00.000Z" }]]]);
+  expect([...readHelped(join(tab, "nowhere"))]).toEqual([]);
 });
 
 it("carries the task's history as the scheduler keeps it, each entry's status and start, the oldest first; an entry it would not write is left out", () => {
