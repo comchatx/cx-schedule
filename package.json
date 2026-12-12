@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-schedule",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Lets cx do things for you at the times you set.",
   "license": "MIT",
   "author": "ComChatX",
@@ -51,7 +51,7 @@
         "zh": "后台任务",
         "en": "Background tasks"
       },
-      "commands": ["cron", "bg", "cx-background"]
+      "commands": ["cron", "bg", "cx-background", "cx-schedule"]
     },
     "notices": {
       "cx-schedule.run": {

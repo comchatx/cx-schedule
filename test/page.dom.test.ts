@@ -34,7 +34,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", extra: Record<string, s
   const written: string[] = [];
   /** How pi answers the next scheduler command; "handled" unless a test says otherwise. */
   const answer = { next: (): Promise<string> => Promise.resolve("handled") };
-  /** Each `/cx-background sync` the page called, and how the package answers it: by default the cards already stand, "handled". */
+  /** Each `/cx-schedule sync` the page called, and how the package answers it: by default the cards already stand, "handled". */
   const synced: string[] = [];
   const sync = { next: (): Promise<string> => Promise.resolve("handled") };
   const cxBoard: Record<string, unknown> = {
@@ -45,7 +45,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", extra: Record<string, s
     write: async (file: string) => { written.push(file); throw new Error("not this page's"); },
   };
   if (commands) cxBoard["command"] = (name: string, text: string, options?: { person?: string }) => {
-    if (name === "cx-background" && text === "sync") { synced.push(`${text}${options === undefined ? "" : ` ${JSON.stringify(options)}`}`); return sync.next(); }
+    if (name === "cx-schedule" && text === "sync") { synced.push(`${text}${options === undefined ? "" : ` ${JSON.stringify(options)}`}`); return sync.next(); }
     called.push(`${name} ${text}${options === undefined ? "" : ` ${JSON.stringify(options)}`}`);
     return answer.next();
   };
@@ -428,7 +428,7 @@ it("on one's own board, in an organisation, the move key stands before ▶: the 
   (move as unknown as { focus(): void; click(): void }).focus();
   (move as unknown as { click(): void }).click();
   await settle();
-  expect(p.called).toEqual(["cx-background move one"]);
+  expect(p.called).toEqual(["cx-schedule move one"]);
   expect(p.row("one")).not.toBeNull();
   expect(await p.said()).toBe("");
   out[0]!.resolve("handled");
