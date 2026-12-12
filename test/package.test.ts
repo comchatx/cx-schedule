@@ -51,12 +51,14 @@ it("names the scheduler as required for the Plugins page and carries no copy of 
   const out = scratch();
   const answer = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--pack-destination", out], { cwd: ROOT, encoding: "utf8" })) as { files: { path: string }[] }[] | Record<string, { files: { path: string }[] }>;
   const [packed] = Array.isArray(answer) ? answer : Object.values(answer);
-  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/run-notice.ts", "package.json", "page/tasks.html", ...readdirSync(join(ROOT, "prompts")).map((file) => `prompts/${file}`), "skills/cx-schedule/SKILL.md"].sort());
+  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/run-notice.ts", "extensions/take-in.ts", "package.json", "page/tasks.html", ...readdirSync(join(ROOT, "prompts")).map((file) => `prompts/${file}`), "skills/cx-schedule/SKILL.md"].sort());
 }, 60_000);
 
-it("declares its page for the board's tab 后台任务, the tab the extension writes its cards in, and the commands its page calls", () => {
-  expect(manifest()["comchatx"]["board"]).toEqual({ tab: "后台任务", page: "page/tasks.html", name: { zh: "后台任务", en: "Background tasks" }, commands: ["cron", "bg", "cx-background"] });
-  expect(readFileSync(join(ROOT, "extensions", "board-cards.ts"), "utf8")).toContain('export const TAB = "后台任务";');
+it("declares its page for the board's tab background-tasks, 后台任务 / Background tasks, the tab the extension writes its cards in, and the commands its page calls", () => {
+  expect(manifest()["comchatx"]["board"]).toEqual({ tab: "background-tasks", page: "page/tasks.html", name: { zh: "后台任务", en: "Background tasks" }, commands: ["cron", "bg", "cx-background"] });
+  // The address part of the tab, read from the manifest: lowercase letters, digits and hyphens alone, in no interface language.
+  expect(manifest()["comchatx"]["board"]["tab"]).toMatch(/^[a-z0-9-]+$/);
+  expect(readFileSync(join(ROOT, "extensions", "board-cards.ts"), "utf8")).toContain('export const TAB = "background-tasks";');
 });
 
 it("the comchatx field carries no description, which the Plugins page never draws: the card's Chinese line is about", () => {
