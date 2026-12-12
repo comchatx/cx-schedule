@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.2
+
+- The page lists the background commands `@comchatx/cx-background` writes in the tab, under the scheduled tasks, as the signed sheet draws them: the heading 后台命令 / Background commands with the count; each command as cx wrote it, its start with its mark (running, done, failed, stopped), and how long. ■ stops a running one after a question, by pi-background's own `/bg kill`; × removes an ended one, by cx-background's own `/cx-background remove`. With no command card the list is not drawn.
+
 ## 0.8.0
 
 - The tab's folder is `background-tasks`, a plain name in no interface language, in place of `后台任务`: on the person's board and the organisation's, and in the tab's address. The seller still reads it as 后台任务 / Background tasks.

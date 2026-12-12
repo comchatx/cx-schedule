@@ -637,3 +637,159 @@ it("a maker with no display name is named by the mark's letter, in both language
     expect(blank.getAttribute("aria-label")).toBe(locale === "zh" ? "由 B 创建" : "Created by B");
   }
 });
+
+// ---- The background commands, read from the cards @comchatx/cx-background writes in the tab ----
+
+/** A card of cx-background's, its facts one a line as JSON, as that package writes it. */
+const command = (pid: number, job: string, start: string, facts: Record<string, unknown> = {}): [string, string] => {
+  const file = `command-${pid}-${job}-${Date.parse(start)}.md`;
+  const all = { kind: "command", log: `/tmp/${job}.log`, pid, job, command: `python3 ${job}.py`, start, status: "running", ...facts };
+  return [file, `---\n${Object.entries(all).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n`];
+};
+const commandRows = (document: Window["document"]) => [...document.querySelectorAll('.tk-row[data-kind="command"]')].map((one) => [
+  one.querySelector(".tk-command")?.textContent, one.getAttribute("data-state"),
+  [...one.querySelectorAll(".tk-fact > span[dir], .tk-age")].map((part) => part.textContent),
+  [...one.querySelectorAll(".tk-mark")].map((mark) => mark.getAttribute("data-step")),
+  [...one.querySelectorAll(".tk-keys [data-act]")].map((key) => key.getAttribute("data-act")),
+]);
+
+it("draws the commands under the scheduled tasks as the sheet signs them: running first, then the newest start; each its mark, start and how long", async () => {
+  const p = page([card("weekday", { name: "价格检查" })], "zh", Object.fromEntries([
+    command(7, "bg1", at(3, 9, 48)),
+    command(7, "bg2", at(3, 9, 0), { status: "exited", exit: 0, end: at(3, 9, 6) }),
+    command(7, "bg3", at(3, 8, 0), { status: "exited", exit: 2, end: at(3, 8, 3) }),
+    command(7, "bg4", at(3, 7, 0), { status: "killed", end: at(3, 7, 12) }),
+    command(6, "bg1", at(2, 18, 31), { status: "cut", cause: "quit", told: true }),
+    command(5, "bg9", at(3, 9, 30), { status: "failed", end: at(3, 9, 31) }),
+  ]));
+  await settle();
+  const heads = [...p.document.querySelectorAll(".tk-head")].map((one) => one.textContent);
+  expect(heads).toEqual(["定时任务1", "后台命令6"]);
+  expect(p.document.querySelectorAll(".tk-head > svg")).toHaveLength(2);
+  expect(commandRows(p.document)).toEqual([
+    ["python3 bg1.py", "running", ["09:48", "12 分钟"], ["now"], ["stop"]],
+    ["python3 bg9.py", "failed", ["09:30", "1 分钟"], ["failed"], ["remove"]],
+    ["python3 bg2.py", "done", ["09:00", "6 分钟"], ["done"], ["remove"]],
+    ["python3 bg3.py", "failed", ["08:00", "3 分钟"], ["failed"], ["remove"]],
+    ["python3 bg4.py", "stopped", ["07:00", "12 分钟"], ["stopped"], ["remove"]],
+    // Cut with cx's computer: no end, so no span.
+    ["python3 bg1.py", "stopped", ["昨天 18:31"], ["stopped"], ["remove"]],
+  ]);
+  const running = p.document.getElementById(command(7, "bg1", at(3, 9, 48))[0])!;
+  expect(running.querySelector(".tk-command")?.getAttribute("title")).toBe("python3 bg1.py");
+  expect(running.querySelector(".tk-age")?.getAttribute("data-since")).toBe(String(Date.parse(at(3, 9, 48))));
+  expect(running.querySelector(".tk-age")?.getAttribute("aria-label")).toBe("已运行 12 分钟");
+  expect(running.querySelector('[data-act="stop"]')?.getAttribute("aria-label")).toBe("停止“python3 bg1.py”");
+  expect(running.querySelector('[data-act="stop"]')?.getAttribute("title")).toBe("停止");
+  expect(p.document.getElementById(command(7, "bg2", at(3, 9, 0))[0])!.querySelector('[data-act="remove"]')?.getAttribute("aria-label")).toBe("移除“python3 bg2.py”");
+});
+
+it("in English, the heading and the keys' words are the sheet's", async () => {
+  const p = page([], "en", Object.fromEntries([command(7, "bg1", at(3, 9, 48)), command(7, "bg2", at(3, 9, 0), { status: "exited", exit: 0, end: at(3, 9, 6) })]));
+  await settle();
+  expect([...p.document.querySelectorAll(".tk-head")].map((one) => one.textContent)).toEqual(["Background commands2"]);
+  expect(commandRows(p.document).map((one) => one[2])).toEqual([["09:48", "12 min"], ["09:00", "6 min"]]);
+  expect(p.document.querySelector('[data-act="stop"]')?.getAttribute("aria-label")).toBe("Stop “python3 bg1.py”");
+  expect(p.document.querySelector('[data-act="remove"]')?.getAttribute("title")).toBe("Remove");
+});
+
+it("no commands list and no heading for it without a command card; a file it cannot read, or not named as cx-background names its cards, draws no row", async () => {
+  const p = page([card("weekday", { name: "价格检查" })], "zh", {
+    "command-7-bg1.md": command(7, "bg1", at(3, 9))[1],
+    [command(7, "bg2", at(3, 9))[0]]: "not a card\n",
+    [command(7, "bg3", at(3, 9))[0]]: command(7, "bg3", at(3, 9), { status: "lost" })[1],
+  });
+  await settle();
+  expect([...p.document.querySelectorAll(".tk-head")].map((one) => one.textContent)).toEqual(["定时任务1"]);
+  expect(p.document.querySelectorAll('[data-kind="command"]')).toHaveLength(0);
+});
+
+it("■ asks the signed question first; 取消 and Escape keep it running; 停止 calls pi-background's own /bg kill and the row reads stopped until its card says so", async () => {
+  const [file, text] = command(7, "bg3", at(3, 9, 48));
+  const p = page([], "zh", { [file]: text });
+  await settle();
+  const press = (act: string) => (p.document.getElementById(file)!.querySelector(`[data-act="${act}"]`) as unknown as { click(): void }).click();
+  press("stop");
+  await settle();
+  const ask = p.document.getElementById(file)!.querySelector(".hc-ask")!;
+  expect(ask.querySelector("p")?.textContent).toBe("停止“python3 bg3.py”？停止后无法继续。");
+  expect([...ask.querySelectorAll("button")].map((one) => one.textContent)).toEqual(["取消", "停止"]);
+  expect(p.document.activeElement).toBe(ask.querySelector('[data-act="keep"]'));
+  press("keep");
+  await settle();
+  expect(p.document.activeElement).toBe(p.document.getElementById(file)!.querySelector('[data-act="stop"]'));
+  press("stop");
+  await settle();
+  p.document.getElementById(file)!.querySelector(".hc-ask")!.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await settle();
+  expect(p.document.getElementById(file)!.querySelector(".hc-ask")).toBeNull();
+  expect(p.called).toEqual([]);
+  const out = held(p);
+  press("stop");
+  await settle();
+  press("stop-yes");
+  await settle();
+  expect(p.called).toEqual(["bg kill bg3"]);
+  expect(p.synced).toEqual([]);
+  // At the press, as the sheet draws it: stopped, its start and how long, × under the keyboard.
+  expect(commandRows(p.document)).toEqual([["python3 bg3.py", "stopped", ["09:48", "12 分钟"], ["stopped"], ["remove"]]]);
+  expect(p.document.activeElement).toBe(p.document.getElementById(file)!.querySelector('[data-act="remove"]'));
+  expect(await p.said()).toBe("已停止");
+  out[0]!.resolve("handled");
+  await settle();
+  // cx-background has not yet written the end: the row still reads stopped.
+  expect(commandRows(p.document)[0]![1]).toBe("stopped");
+  await p.hear("files");
+  expect(commandRows(p.document)[0]![1]).toBe("stopped");
+  p.store.set(file, { text: command(7, "bg3", at(3, 9, 48), { status: "killed", end: at(3, 9, 59) })[1], modified: 2 });
+  await p.hear("files");
+  expect(commandRows(p.document)).toEqual([["python3 bg3.py", "stopped", ["09:48", "11 分钟"], ["stopped"], ["remove"]]]);
+});
+
+it("a refused ■ leaves the command running, ■ back under the keyboard, and says main's line", async () => {
+  const [file, text] = command(7, "bg3", at(3, 9, 48));
+  const p = page([], "zh", { [file]: text });
+  await settle();
+  const press = (act: string) => (p.document.getElementById(file)!.querySelector(`[data-act="${act}"]`) as unknown as { click(): void }).click();
+  p.answer.next = () => Promise.reject(new Error("command_error"));
+  press("stop");
+  await settle();
+  press("stop-yes");
+  await settle();
+  expect(p.called).toEqual(["bg kill bg3"]);
+  expect(commandRows(p.document)).toEqual([["python3 bg3.py", "running", ["09:48", "12 分钟"], ["now"], ["stop"]]]);
+  expect(p.document.activeElement).toBe(p.document.getElementById(file)!.querySelector('[data-act="stop"]'));
+  expect(await p.said()).toBe("没有成功，请重试。");
+});
+
+it("× calls cx-background's own remove with the row's key; answered, the row goes and the keyboard goes on; refused, it stays and the page says so", async () => {
+  const [one, oneText] = command(7, "bg2", at(3, 9, 0), { status: "exited", exit: 0, end: at(3, 9, 6) });
+  const [two, twoText] = command(7, "bg1", at(3, 8, 0), { status: "exited", exit: 1, end: at(3, 8, 6) });
+  const p = page([], "zh", { [one]: oneText, [two]: twoText });
+  await settle();
+  const press = (file: string, act: string) => (p.document.getElementById(file)!.querySelector(`[data-act="${act}"]`) as unknown as { click(): void }).click();
+  p.answer.next = () => Promise.reject(new Error("command_error"));
+  press(one, "remove");
+  await settle();
+  expect(p.called).toEqual([`cx-background remove 7-bg2-${Date.parse(at(3, 9, 0))}`]);
+  expect(p.document.getElementById(one)).not.toBeNull();
+  expect(await p.said()).toBe("没有成功，请重试。");
+  p.answer.next = () => { p.store.delete(one); return Promise.resolve("handled"); };
+  press(one, "remove");
+  await settle();
+  expect(p.document.getElementById(one)).toBeNull();
+  expect(p.document.activeElement).toBe(p.document.getElementById(two)!.querySelector('[data-act="remove"]'));
+  expect([...p.document.querySelectorAll(".tk-head")].map((head) => head.textContent)).toEqual(["后台命令1"]);
+  p.answer.next = () => { p.store.delete(two); return Promise.resolve("handled"); };
+  press(two, "remove");
+  await settle();
+  expect(p.document.activeElement).toBe(p.document.querySelector(".board-empty"));
+  expect(p.synced).toEqual([]);
+  expect(p.written).toEqual([]);
+});
+
+it("no ■ and no × on a board that cannot call a command", async () => {
+  const p = page([], "zh", Object.fromEntries([command(7, "bg1", at(3, 9, 48)), command(7, "bg2", at(3, 9, 0), { status: "exited", exit: 0, end: at(3, 9, 6) })]), false);
+  await settle();
+  expect(commandRows(p.document).map((one) => one[4])).toEqual([[], []]);
+});
