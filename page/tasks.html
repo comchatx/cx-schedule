@@ -297,6 +297,9 @@
   const gone = new Set();
   /** The commands ■ stopped, with when, whose card still says running: drawn stopped until cx-background writes the end. */
   const stopping = new Map();
+  /** A key whose command is out shows the page's ring in place of its mark and takes no second press; on the answer it returns or its row goes. */
+  const waits = (one, ...presses) => presses.includes(calling.get(one.file));
+  const ring = () => h("span", { class: "hc-spin", "aria-hidden": "true" });
   const focusOn = (one, selector) => document.getElementById(one.file)?.querySelector(selector)?.focus({ preventScroll: true });
 
   /** The scheduler's own words for each key (`/cron run|enable|disable <id>`). */
@@ -401,7 +404,7 @@
     const made = maker !== undefined && h("span", { class: "tk-person", role: "img", "aria-label": w().madeBy(named), title: w().madeBy(named) }, maker.letter);
     // On one's own board, where the board says the person is a member of an organisation, the move key: the organisation's mark.
     const org = board?.context?.board === "own" ? board?.context?.organization : undefined;
-    const move = typeof org?.letter === "string" && org.letter !== "" && h("button", { type: "button", class: "hc-mark", "data-act": "move", "aria-label": w().named(w().move, one.name), title: w().move,
+    const move = typeof org?.letter === "string" && org.letter !== "" && h("button", { type: "button", class: "hc-mark", "data-act": "move", "aria-label": w().named(w().move, one.name), title: w().move, "aria-disabled": waits(one, "move") && "true",
       onclick: () => {
         // Answered, the row leaves and the keyboard goes on as a delete hands it on: the row after it, else the one before; there its
         // move key, else its first key; with none left, the empty line. Refused, the row stays and the page says so.
@@ -415,7 +418,7 @@
           const next = left[Math.min(place, left.length - 1)];
           (next?.querySelector('[data-act="move"]') ?? next?.querySelector(".tk-keys [data-act]") ?? page.querySelector(".board-empty"))?.focus({ preventScroll: true });
         });
-      } }, h("span", { class: "tk-org", "aria-hidden": "true" }, h("span", {}, org.letter)));
+      } }, waits(one, "move") ? ring() : h("span", { class: "tk-org", "aria-hidden": "true" }, h("span", {}, org.letter)));
     const keys = !keyed || !one.agrees ? (made ? [made] : []) : [made, move,
       runs ? h("button", { type: "button", class: "hc-mark", "data-act": "run", "aria-label": w().named(w().run, one.name), title: w().run,
         onclick: () => { pressOn(one, "run"); focusOn(one, '[data-act="switch"]'); say(w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
@@ -424,8 +427,8 @@
         onkeydown: (event) => { if (event.key === " ") { event.preventDefault(); if (!event.repeat) turn(one); } },
         onkeyup: (event) => { if (event.key === " ") event.preventDefault(); } }, h("i", { "aria-hidden": "true" })),
       // Delete, as a command's ×: the question first, across the row.
-      h("button", { type: "button", class: "hc-mark", "data-act": "delete", "aria-label": w().named(w().del, one.name), title: w().del,
-        onclick: () => { if (calling.has(one.file)) return; asking.add(one.file); draw(); focusOn(one, '[data-act="keep"]'); } }, icon("M6.5 6.5l11 11", "M17.5 6.5l-11 11")),
+      h("button", { type: "button", class: "hc-mark", "data-act": "delete", "aria-label": w().named(w().del, one.name), title: w().del, "aria-disabled": waits(one, "delete") && "true",
+        onclick: () => { if (calling.has(one.file)) return; asking.add(one.file); draw(); focusOn(one, '[data-act="keep"]'); } }, waits(one, "delete") ? ring() : icon("M6.5 6.5l11 11", "M17.5 6.5l-11 11")),
     ];
     const keep = () => { asking.delete(one.file); draw(); focusOn(one, '[data-act="delete"]'); };
     const ask = keyed && one.agrees && asking.has(one.file) && h("div", { class: "hc-ask", role: "group", "aria-label": w().delAsk(one.name),
@@ -470,10 +473,13 @@
   }
   function commandRow(one) {
     const state = standing(one);
-    const key = (act, words, paths, onclick) => h("button", { type: "button", class: "hc-mark", "data-act": act, "aria-label": w().named(words, one.name), title: words, onclick }, icon(...paths));
+    // × waits on ■'s command as on its own: the row is drawn stopped, × in ■'s place, while pi stops the job.
+    const out = (act) => act === "remove" && waits(one, "stop", "remove");
+    const key = (act, words, paths, onclick) => h("button", { type: "button", class: "hc-mark", "data-act": act, "aria-label": w().named(words, one.name), title: words, "aria-disabled": out(act) && "true", onclick }, out(act) ? ring() : icon(...paths));
     const keys = !keyed ? [] : state === "running"
       ? [key("stop", w().stop, ["M6.5 6.5h11v11h-11z"], () => { if (calling.has(one.file)) return; asking.add(one.file); draw(); focusOn(one, '[data-act="keep"]'); })]
       : [key("remove", w().remove, ["M6.5 6.5l11 11", "M17.5 6.5l-11 11"], () => {
+        if (calling.has(one.file)) return;
         // Answered, the row leaves and the keyboard goes on as main's board hands it on when a card leaves: the row after it as they stood,
         // else the one before; there its ×, else its first key; with none left, the empty line. Refused, the row stays and the page says so.
         const place = [...page.querySelectorAll(".tk-row")].findIndex((each) => each.id === one.file);
@@ -563,6 +569,7 @@
   }
   board.on("files", read);
   board.on("context", () => { root.lang = zh() ? "zh" : "en"; document.title = w().page; draw(); });
+  root.lang = zh() ? "zh" : "en";
   document.title = w().page;
   read();
   // Each time under way ticks on its own, the row left as it is.

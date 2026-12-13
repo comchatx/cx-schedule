@@ -793,3 +793,56 @@ it("no ■ and no × on a board that cannot call a command", async () => {
   await settle();
   expect(commandRows(p.document).map((one) => one[4])).toEqual([[], []]);
 });
+
+it("a key whose command is out shows the page's ring and takes no second press: Delete, Move, and a command's × behind ■ and its own", async () => {
+  const [file, text] = command(7, "bg3", at(3, 9, 48));
+  const [ended, endedText] = command(7, "bg2", at(3, 9, 0), { status: "exited", exit: 0, end: at(3, 9, 6) });
+  const p = page([card("one", { name: "价格检查", next: at(3, 11) }), card("two", { name: "评论", next: at(3, 12) })], "zh", { [file]: text, [ended]: endedText }, true, { ...ORG, board: "own" });
+  await settle();
+  const key = (id: string, act: string) => p.document.getElementById(id)!.querySelector(`[data-act="${act}"]`)!;
+  const press = (id: string, act: string) => (key(id, act) as unknown as { click(): void }).click();
+  const waiting = (id: string, act: string) => [key(id, act).querySelector(".hc-spin") !== null, key(id, act).getAttribute("aria-disabled")];
+  const out = held(p);
+  press("schedule-one.md", "delete");
+  await settle();
+  press("schedule-one.md", "delete-yes");
+  await settle();
+  expect(waiting("schedule-one.md", "delete")).toEqual([true, "true"]);
+  expect(key("schedule-one.md", "delete").querySelector("svg")).toBeNull();
+  press("schedule-one.md", "delete");
+  await settle();
+  expect(p.document.getElementById("schedule-one.md")!.querySelector(".hc-ask")).toBeNull();
+  press("schedule-two.md", "move");
+  await settle();
+  expect(waiting("schedule-two.md", "move")).toEqual([true, "true"]);
+  expect(key("schedule-two.md", "move").querySelector(".tk-org")).toBeNull();
+  press("schedule-two.md", "move");
+  await settle();
+  expect(p.called).toEqual(["cron delete one", "cx-background move two"]);
+  // Refused, the key returns.
+  out[1]!.reject(new Error("command_error"));
+  await settle();
+  expect(waiting("schedule-two.md", "move")).toEqual([false, null]);
+  expect(key("schedule-two.md", "move").querySelector(".tk-org")?.textContent).toBe("A");
+  press(file, "stop");
+  await settle();
+  press(file, "stop-yes");
+  await settle();
+  expect(waiting(file, "remove")).toEqual([true, "true"]);
+  press(file, "remove");
+  await settle();
+  press(ended, "remove");
+  await settle();
+  expect(waiting(ended, "remove")).toEqual([true, "true"]);
+  expect(p.called).toEqual(["cron delete one", "cx-background move two", "bg kill bg3", `cx-background remove 7-bg2-${Date.parse(at(3, 9, 0))}`]);
+  out[2]!.resolve("handled");
+  await settle();
+  expect(waiting(file, "remove")).toEqual([false, null]);
+  expect(commandRows(p.document).find((one) => one[0] === "python3 bg3.py")![1]).toBe("stopped");
+});
+
+it("the page names its language at first paint, before the board says anything more", async () => {
+  const p = page([], "en");
+  expect(p.document.documentElement.getAttribute("lang")).toBe("en");
+  expect(p.document.title).toBe("Background tasks");
+});
