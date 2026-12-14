@@ -101,6 +101,43 @@ it("draws each row of the sheet's table: the name, how often in the short forms,
   expect(p.row("monthly").querySelector(".tk-every > code")?.textContent).toBe("0 8 1 * *");
 });
 
+it("draws who runs each task before its name: cx's figure, a helper's in its face's two colours, none where no report named the helper", async () => {
+  const p = page([
+    card("mine", { name: "价格检查" }),
+    card("guard", { name: "Buy Box", runner: "buy-box", who: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } }),
+    card("unnamed", { name: "库存", runner: "delegate" }),
+  ]);
+  // The board's figure, as a page is handed it: a still copy is taken, its hands removed, and its ids made the mark's own.
+  const mounted: unknown[] = [];
+  Object.assign(p.window, { CxCharacter: { MARK_W: 126, BODY_BOX: { x: 1, y: 2, w: 113, h: 77 }, mount: (_at: unknown, options: unknown) => {
+    mounted.push(options);
+    const svg = p.document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.innerHTML = '<g class="cx-hands"></g><mask id="m"></mask><g mask="url(#m)"></g>';
+    return { element: svg };
+  } } });
+  await settle();
+  const who = (id: string) => p.row(id).querySelector(".tk-name > .tk-who");
+  expect(["mine", "guard", "unnamed"].map((id) => [who(id)?.getAttribute("data-who"), who(id)?.getAttribute("aria-label"), who(id)?.getAttribute("title"), who(id)?.getAttribute("role")])).toEqual([
+    ["cx", "cx", "cx", "img"], ["helper", "购物车守护", "购物车守护", "img"], [undefined, undefined, undefined, undefined],
+  ]);
+  expect([who("guard")?.getAttribute("data-face"), who("guard")?.getAttribute("style"), who("mine")?.getAttribute("style")]).toEqual(["cobalt-olive", "--a: var(--helper-cobalt); --b: var(--helper-olive);", null]);
+  // The face stands before the name, which stays the row's words.
+  expect(p.row("guard").querySelector(".tk-name")?.firstElementChild?.className).toBe("tk-who");
+  expect(p.row("guard").querySelector(".tk-name")?.textContent).toBe("Buy Box");
+  const svg = who("guard")!.querySelector("svg")!;
+  const own = svg.querySelector("mask")?.id ?? "";
+  expect([svg.getAttribute("viewBox"), svg.getAttribute("aria-hidden"), svg.querySelector(".cx-hands"), /^m-who\d+$/.test(own), svg.querySelector("[mask]")?.getAttribute("mask")]).toEqual(["1 2 113 77", "true", null, true, `url(#${own})`]);
+  // Each mark's ids are its own.
+  expect(who("mine")!.querySelector("mask")?.id).not.toBe(own);
+  expect(mounted).toEqual([{ size: 126, state: "ready", motion: "still" }]);
+});
+
+it("draws no face where the board hands no figure", async () => {
+  const p = page([card("mine"), card("guard", { runner: "buy-box", who: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } })], "en");
+  await settle();
+  expect(p.document.querySelectorAll(".tk-who")).toHaveLength(0);
+});
+
 it("draws the signed empty line where the tab holds no card of the package's, a malformed one or another package's file alone", async () => {
   const p = page([], "zh", { "schedule-x.md": "not a card\n", "command-1.md": "---\nkind: \"task\"\ntype: \"command\"\n---\n" });
   await settle();

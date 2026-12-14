@@ -9,6 +9,9 @@
  * `kit/`). The bridge here answers the tab's reads from the scene's files and each command after `delay` ms. A stop ends the command's card
  * as killed and a remove takes it away, as cx-background does; in a scene whose kill is `lost`, the stop is answered as handled and no card
  * is written, as pi-background answers a kill for a job it no longer has.
+ *
+ * cx's figure is the platform's (`src/web/cx.js`), handed to every page as `window.CxCharacter`; the rig hands it where `RIG_CX` names a
+ * copy of that file, and a page without it draws no face, as on a board that hands none.
  */
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -39,6 +42,18 @@ function tasks(now: number, locale: Locale): Files {
       { next: iso(ago(now, -25)), last: { status: "error", at: iso(ago(now, 35)) }, runs: [{ status: "error", at: iso(ago(now, 35)) }] }),
     task("weekly", zh ? "整理每周销售报告" : "Put together the weekly sales report", { type: "cron", expr: "0 9 * * 1" },
       { enabled: false, runs: [] }),
+  ];
+}
+
+/** Who runs each task: cx; a helper whose facts cx-subagents said; a helper no report named. */
+function runners(now: number, locale: Locale): Files {
+  const zh = locale === "zh";
+  const task = (id: string, name: string, more: Facts): readonly [string, string] =>
+    [`schedule-${id}.md`, text({ kind: "task", type: "schedule", id, name, schedule: { type: "cron", expr: "0 9 * * 1-5" }, enabled: true, next: tomorrowAt(now, 9), runs: [], ...more })];
+  return [
+    task("mine", zh ? "检查 Buy Box 价格" : "Check the Buy Box price", { runner: "cx", last: { status: "success", at: iso(ago(now, 70)) }, runs: [{ status: "success", at: iso(ago(now, 70)) }] }),
+    task("guard", zh ? "守护 B0EXAMPLE1 的 Buy Box" : "Guard B0EXAMPLE1's Buy Box", { runner: "buy-box", who: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 }, runs: [{ status: "success", at: iso(ago(now, 50)) }] }),
+    task("unnamed", zh ? "整理每周销售报告" : "Put together the weekly sales report", { runner: "delegate" }),
   ];
 }
 
@@ -82,8 +97,10 @@ export const SCENES: Readonly<Record<string, Scene>> = {
   },
   waiting: { about: "× pressed on an ended command, its command still out: the ring", files: (now, locale) => [...tasks(now, locale), ...three(now)], press: ["remove"] },
   plain: { about: "no command record: one group, no heading", files: (now, locale) => tasks(now, locale) },
+  who: { about: "who runs each task before its name: cx; a helper whose facts were said; a helper no report named (no face)", files: (now, locale) => runners(now, locale) },
 };
 
+const FIGURE = process.env["RIG_CX"] ? readFileSync(process.env["RIG_CX"], "utf8") : undefined;
 const THEME = JSON.parse(readFileSync(join(HERE, "theme.json"), "utf8")) as { readonly light: Facts; readonly dark: Facts };
 
 /** The board's bridge, before the page's own script: the tab's files, read and listed; each command answered after `delay` ms. */
@@ -123,6 +140,7 @@ export function page(scene: string, locale: Locale, theme: "light" | "dark", del
   const values = Object.entries(theme === "dark" ? THEME.dark : THEME.light).map(([name, value]) => `${name}: ${String(value)};`).join(" ");
   const head = `<script>document.documentElement.dataset.theme = ${JSON.stringify(theme)}; document.documentElement.dataset.locale = ${JSON.stringify(locale)};</script>`
     + `<style>:root { ${values} }</style>`
+    + (FIGURE === undefined ? "" : `<script>${FIGURE}</script>`)
     + bridge(one.files(now, locale), locale, theme, delay, one)
     + `<style>${readFileSync(join(KIT, "kit.css"), "utf8")}</style><script>${readFileSync(join(KIT, "kit.js"), "utf8")}</script>`;
   const html = readFileSync(join(ROOT, "page", "tasks.html"), "utf8");
