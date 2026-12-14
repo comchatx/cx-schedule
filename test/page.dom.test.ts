@@ -206,10 +206,11 @@ it("says main's own line only where the call is refused, the row back as its car
   expect(await p.said()).toBe("");
 });
 
-it("on a board that cannot call a command the cards are drawn without keys, and a call answered unavailable takes the keys away, saying nothing", async () => {
+it("on a board that cannot call a command the cards are drawn without keys and nothing is said; a scheduled row's press answered unavailable says main's line once, then the keys go", async () => {
   const bare = page([card("one", { name: "价格检查" })], "zh", {}, false);
   await settle();
   expect(rows(bare.document)).toEqual([["价格检查", "waiting", ["工作日 08:30", "明天 08:30"], ["todo"], false, undefined, undefined]]);
+  expect(await bare.said()).toBe("");
   for (const act of ["switch", "run"] as const) {
     const old = page([card("one", { name: "价格检查" })]);
     await settle();
@@ -218,7 +219,8 @@ it("on a board that cannot call a command the cards are drawn without keys, and 
     await settle();
     expect(old.document.querySelector('.tk-keys [data-act]')).toBeNull();
     expect(old.row("one").querySelector(".hc-spin")).toBeNull();
-    expect(await old.said()).toBe("");
+    expect(await old.said()).toBe("没有成功，请重试。");
+    expect(old.synced).toEqual([]);
   }
 });
 
@@ -809,6 +811,22 @@ it("a refused ■ leaves the command running, ■ back under the keyboard, and s
   expect(commandRows(p.document)).toEqual([["python3 bg3.py", "running", ["09:48", "12 分钟"], ["now"], ["stop"]]]);
   expect(p.document.activeElement).toBe(p.document.getElementById(file)!.querySelector('[data-act="stop"]'));
   expect(await p.said()).toBe("没有成功，请重试。");
+});
+
+it("a confirmed 停止 answered unavailable says main's line once, then the keys go; the command runs on as its card says", async () => {
+  const [file, text] = command(7, "bg3", at(3, 9, 48));
+  const p = page([], "zh", { [file]: text });
+  await settle();
+  const press = (act: string) => (p.document.getElementById(file)!.querySelector(`[data-act="${act}"]`) as unknown as { click(): void }).click();
+  p.answer.next = () => Promise.reject(new Error("unavailable"));
+  press("stop");
+  await settle();
+  press("stop-yes");
+  await settle();
+  expect(p.called).toEqual(["bg kill bg3"]);
+  expect(await p.said()).toBe("没有成功，请重试。");
+  expect(commandRows(p.document)).toEqual([["python3 bg3.py", "running", ["09:48", "12 分钟"], ["now"], []]]);
+  expect(p.document.querySelector(".tk-keys .hc-spin")).toBeNull();
 });
 
 it("× calls cx-background's own remove with the row's key; answered, the row goes and the keyboard goes on; refused, it stays and the page says so", async () => {

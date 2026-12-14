@@ -301,8 +301,9 @@
    */
   const settling = new Map();
   /**
-   * How long a command's card is waited on. On a kill, pi-background says the end after its 1 s debounce, cx-background reads it at its
-   * next look (each 1 s) and rewrites the card, and the board then tells the page its files changed: about 3 s. Ten leaves room for a busy box.
+   * How long a command's card is waited on: an allowance, not a bound. cx-background reads pi-background's end at its next look (each 1 s)
+   * and rewrites the card, and the board then tells the page its files changed: a few seconds. pi holds an end's report back while a turn
+   * streams, so an ordinary stop can land after the retry line; a later read then draws the card's end and ×, with nothing said again.
    */
   const SETTLE_MS = 10_000;
   /** A key whose command is out, or whose card is waited on, shows the page's ring in place of its mark and takes no second press. */
@@ -314,7 +315,8 @@
   const VERBS = { run: "run", on: "enable", off: "disable", delete: "delete" };
   /** The package's own command: `sync` writes the tab's cards as the scheduler's file stands, and answers once they do. */
   const COMMAND = "cx-schedule";
-  const refused = (error) => { if (error?.message === "unavailable") { keyed = false; hush(); } else say(w().notDone); };
+  /** A press that did not go through, whatever the reason, says so once; `unavailable` also takes the keys away: no command to call. */
+  const refused = (error) => { say(w().notDone); if (error?.message === "unavailable") keyed = false; };
   /**
    * A press's command. A command's ■ is pi-background's own `/bg kill <bgN>`, its × cx-background's `/cx-background remove <key>`, on the
    * seller's own pi. The move is the package's own (`/cx-schedule move <id>`), on the presser's pi. Any other is the scheduler's, on the
