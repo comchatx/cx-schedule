@@ -11,6 +11,8 @@ const at = chromeAt();
 /** How long each command's answer is held after pi has run it, as a slow computer did on a walk: ten seconds. */
 const HOLD = 10_000;
 const LONG = 180_000;
+/** A case's start and end: Chrome and pi started cold on a CI machine take longer than a hook's default ten seconds. */
+const SETUP = 60_000;
 
 /**
  * How the board answers, apart from what pi did: the first `/cron` run and answered refused (`late`), or refused and never run
@@ -22,6 +24,8 @@ type Browser = Awaited<ReturnType<typeof chrome>>;
 let pi: Awaited<ReturnType<typeof box>>;
 let browser: Browser | undefined;
 let server: Server;
+/** What the case's start made, closed at its end in the reverse order: a start that did not finish closes only what it made. */
+const closing: (() => Promise<unknown>)[] = [];
 let address = "";
 let script: Script = {};
 let called: string[] = [];
@@ -89,7 +93,11 @@ beforeEach(async () => {
   called = [];
   // Chrome is started before the box, which gives the process a home of its own that Chrome does not start in.
   browser = at === undefined ? undefined : await chrome(at, 384, 600);
+  const made = browser;
+  if (made !== undefined) closing.push(() => made.close());
   pi = await box([boardCards]);
+  const started = pi;
+  closing.push(() => started.close());
   const html = readFileSync(new URL("../page/tasks.html", import.meta.url), "utf8").replace('<body class="kit">', `<body class="kit">${bridge}${kit}`);
   server = createServer((request, response) => {
     const answer = (value: unknown): void => { response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value)); };
@@ -103,14 +111,14 @@ beforeEach(async () => {
     });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const listening = server;
+  closing.push(() => new Promise((done) => listening.close(done)));
   const where = server.address();
   address = typeof where === "object" && where !== null ? `http://127.0.0.1:${String(where.port)}/` : "";
-});
+}, SETUP);
 afterEach(async () => {
-  await browser?.close();
-  await new Promise((done) => server.close(done));
-  await pi.close();
-});
+  for (let close = closing.pop(); close !== undefined; close = closing.pop()) await close();
+}, SETUP);
 
 /** Task A, made through the scheduler's own tool and drawn as its card: its id and its card's file. */
 async function made(): Promise<{ id: string; file: string }> {
