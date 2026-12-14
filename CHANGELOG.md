@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.2
+
+- A press's answer is its scheduler command's: a `/cx-schedule sync` refused or cut off after a `/cron` that pi took no longer fails the press or says it did not go through, and the row is drawn as the next read finds it.
+- After every answer, granted or refused, a row's task is read again before anything more is sent, and that read decides: a switch press waiting is sent where the task does not stand so already, and finished without a send where it does. A refused press no longer drops what waits behind it; only a task gone meanwhile does. Switched off, and on again a few seconds later while the off is out, a task ends on, its next run drawn, also where the off's sync is refused or the off is answered refused after pi took it. The 帮手 card's rows, drawn by the same module, do the same.
+
 ## 0.10.1
 
 - A press on a task's switch, ▶ or × while an earlier press of the same task is still being answered is no longer lost: each row keeps its presses in the order pressed and sends them one at a time, each once the one before is answered and the row read again. Switched off and on and then run before the first answer, a task is turned off, on and run, in that order. Switch presses waiting side by side count as the last of them, and nothing is sent where the task already stands so; a press refused, or a task gone meanwhile, drops the rest of that row's presses. Each row's presses are its own. The 帮手 card's rows, drawn by the same module, do the same.

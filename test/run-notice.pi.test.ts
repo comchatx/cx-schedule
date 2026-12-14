@@ -254,7 +254,8 @@ it("a named task's skipped fire is never drawn as a run: running, then done, the
     helper.finish();
     await until(() => (runs(a).map((one) => one.status).join() === "success,success" ? true : undefined), "the next check done");
     skippedNever();
-    expect(handoffs(a)).toHaveLength(3);
+    // The scheduler writes its record after handing the run over, apart from the card the helper draws: waited for as the second was.
+    await until(() => (handoffs(a).length === 3 ? true : undefined), "the third handoff recorded");
     // A task cx runs itself is drawn from the scheduler's own record, as before.
     pi.faux.setResponses([fauxAssistantMessage([fauxText("$19.99.")])]);
     await pi.session.prompt(`/cron run ${plain}`);

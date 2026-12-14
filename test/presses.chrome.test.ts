@@ -140,12 +140,12 @@ it.skipIf(at === undefined)("runs a task and then turns it off where ▶ is pres
   })).toEqual({ on: "false", cron: ["cron run A", "cron disable A"], row: true });
 }, LONG);
 
-it.skipIf(at === undefined)("drops what was pressed behind a press the board refuses, the row drawn as its task stands", async () => {
+it.skipIf(at === undefined)("sends the last switch press behind a press the board refuses where the task as read again does not stand so", async () => {
   expect(await walk("on=1&refuse", async (browser) => {
     const point = await press(browser, "switch");
     await press(browser, "switch", point);
     await press(browser, "switch", point);
-  })).toEqual({ on: "true", cron: ["cron disable A"], row: true });
+  })).toEqual({ on: "false", cron: ["cron disable A", "cron disable A"], row: true });
 }, LONG);
 
 it.skipIf(at === undefined)("sends nothing more for a task deleted from another place while a press waits behind its first", async () => {
