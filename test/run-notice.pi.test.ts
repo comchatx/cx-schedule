@@ -161,6 +161,26 @@ function line() {
   };
 }
 
+it("a helper's facts said alone, as at cx-subagents' start, are written on its tasks' cards before any run, and follow a rename", async () => {
+  let bus: ExtensionAPI["events"] | undefined;
+  const pi = await box([runNotice, boardCards, (one: ExtensionAPI) => { bus = one.events; }]);
+  try {
+    pi.faux.setResponses([
+      fauxAssistantMessage([fauxToolCall("scheduler_create", { name: "Guard A", prompt: "helper: buy-box\nBuy Box check of B0A.", type: "interval", schedule: "1h" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxText("Set.")]),
+    ]);
+    await pi.session.prompt("guard B0A every hour");
+    const whoOf = (): string | undefined => { const card = Object.entries(pi.cards()).find(([name]) => name.startsWith("schedule-"))?.[1]; return card === undefined ? undefined : /^who: (.+)$/m.exec(card)?.[1] ?? ""; };
+    await until(() => (whoOf() === "" ? true : undefined), "the card, with no face");
+    bus!.emit(HELPER_STATE, { version: 1, agent: "buy-box", helper: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } });
+    await until(() => (whoOf() === '{"title":{"zh":"购物车守护","en":"Buy Box guard"},"face":4}' ? true : undefined), "the face written");
+    bus!.emit(HELPER_STATE, { version: 1, agent: "buy-box", helper: { title: { zh: "购物车守护", en: "Featured offer" }, face: 4 } });
+    await until(() => (whoOf() === '{"title":{"zh":"购物车守护","en":"Featured offer"},"face":4}' ? true : undefined), "the new title written");
+  } finally {
+    await pi.close();
+  }
+}, 30_000);
+
 it("three named runs due together: the mirror holds one running and two waiting beside the scheduler's last, each cleared as it is taken", async () => {
   const helper = line();
   const pi = await box([runNotice, boardCards, helper.extension]);

@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { boardCards, cardOf, cardText, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, readCard, helperRun, endedRun, readHelped, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
+import { boardCards, cardOf, cardText, helperFacts, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, readCard, helperRun, endedRun, readHelped, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
 import { scratch } from "./pi.js";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -64,6 +64,23 @@ it("names who runs a task: the helper its prompt's first line names, its name th
   expect(cardOf(task({ name: "Buy Box guard", prompt: "helper: buy-box\nCheck." }))).toMatchObject({ runner: "buy-box", name: "Buy Box guard" });
   expect(cardText(named!)).toContain('\nrunner: "buy-box"\n');
   expect(cardText(cardOf(task())!)).toContain('\nrunner: "cx"\n');
+});
+
+it("reads a helper's facts from cx-subagents' report, on a run's state or alone, and writes them on that helper's tasks' cards only", () => {
+  const facts = { version: 1, agent: "buy-box", helper: { title: { zh: " 购物车守护 ", en: "Buy Box guard" }, face: 4 } };
+  expect(helperFacts(facts)).toEqual({ agent: "buy-box", who: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } });
+  expect(helperFacts({ ...facts, key: "t1", state: "running", at: 1 })).toEqual({ agent: "buy-box", who: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } });
+  for (const bad of [{ ...facts, version: 2 }, { ...facts, agent: "" }, { version: 1, agent: "buy-box" }, { ...facts, helper: { title: "Buy Box guard", face: 4 } }, { ...facts, helper: { title: { zh: "", en: "A" }, face: 4 } }, { ...facts, helper: { title: { zh: "A", en: "A" }, face: -1 } }, { ...facts, helper: { title: { zh: "A", en: "A" }, face: 1.5 } }, { ...facts, helper: { title: { zh: "A", en: "A" } } }, null]) {
+    expect(helperFacts(bad)).toBeUndefined();
+  }
+  const faces = new Map([["buy-box", { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 }]]);
+  const named = cardOf(task({ prompt: "helper: buy-box\nCheck." }), undefined, faces)!;
+  expect(named.who).toEqual({ title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 });
+  expect(cardText(named)).toContain('\nwho: {"title":{"zh":"购物车守护","en":"Buy Box guard"},"face":4}\n');
+  // Another helper's task, a task no report has named the helper of, and a task cx runs carry none.
+  expect(cardOf(task({ prompt: "helper: delegate\nCheck." }), undefined, faces)?.who).toBeUndefined();
+  expect(cardOf(task({ prompt: "helper: buy-box\nCheck." }))?.who).toBeUndefined();
+  expect(cardText(cardOf(task(), undefined, faces)!)).not.toContain("\nwho:");
 });
 
 it("carries beside the scheduler's last what the named helper did with the run: waiting, running, its end, or not started", () => {

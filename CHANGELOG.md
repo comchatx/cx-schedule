@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0
+
+- Each row on the 后台任务 page draws the face of who runs the task before its name: cx's own figure for a task cx runs, a helper's figure in its face's two colours for a task a helper runs, named on hover and for a screen reader. A helper's face comes from cx-subagents' report of its title and face, written on the task's own card (`who`); a task whose helper no report has named draws none. A helper's card on the 帮手 page draws none on its 定时任务 rows.
+- `page/task-row.js` holds the helpers' colours and the pair a face's number takes, once for both pages; it hands them to the 帮手 card as `pair` and `token`.
+
 ## 0.9.0
 
 - The rows keep the places they had when the page was opened: a task switched off or on, by the pointer or the keyboard, stays where it is while the page is open, so a second press at the same place is the same task's. A task that comes is put after them. A row whose switch was pressed keeps its height until the page is next opened, so the rows under it do not rise.
