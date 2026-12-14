@@ -222,7 +222,7 @@ it("▶ calls the scheduler's own /cron run with the task's id and turns while p
   expect(p.written).toEqual([]);
 });
 
-it("keeps each task where it stood when the page opened, switched off or on by the pointer or the keyboard, and puts one that comes among them by its time", async () => {
+it("keeps each task where it stood when the page opened, switched off or on by the pointer or the keyboard, and puts one that comes after them", async () => {
   const p = page([card("a", { next: at(4, 8, 0) }), card("b", { next: at(4, 9, 0) }), card("c", { next: at(4, 10, 0) })]);
   await settle();
   const order = () => [...p.document.querySelectorAll(".tk-row")].map((one) => one.id);
@@ -245,9 +245,9 @@ it("keeps each task where it stood when the page opened, switched off or on by t
   const { next: _later, ...bOff } = card("b", { enabled: false });
   await p.change(bOff);
   expect([order(), p.document.activeElement]).toEqual([["schedule-a.md", "schedule-b.md", "schedule-c.md"], p.key("b", "switch")]);
-  // A task that comes takes its place by the order among the rows as they stand: before the first that sorts after it, here b, now off.
-  await p.change(card("d", { next: at(4, 9, 30) }));
-  expect(order()).toEqual(["schedule-a.md", "schedule-d.md", "schedule-b.md", "schedule-c.md"]);
+  // A task that comes, even one due first, is put after the rows already drawn, so none of them moves.
+  await p.change(card("d", { next: at(4, 7, 0) }));
+  expect(order()).toEqual(["schedule-a.md", "schedule-b.md", "schedule-c.md", "schedule-d.md"]);
 });
 
 it("sorts the tasks anew, the ones off after the rest, when the page is opened", async () => {
