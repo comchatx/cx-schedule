@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- A press on a task's switch, ▶ or × while an earlier press of the same task is still being answered is no longer lost: the latest is remembered and sent once the answer lands, the row drawn as the seller asked meanwhile. Switched off and on again before the first answer, a task ends on; a press the board refuses drops what was pressed behind it. The 帮手 card's rows, drawn by the same module, do the same.
+
 ## 0.10.0
 
 - Each row on the 后台任务 page draws the face of who runs the task before its name: cx's own figure for a task cx runs, a helper's figure in its face's two colours for a task a helper runs, named on hover and for a screen reader. A helper's face comes from cx-subagents' report of its title and face, written on the task's own card (`who`); a task whose helper no report has named draws none. A helper's card on the 帮手 page draws none on its 定时任务 rows.
