@@ -12,7 +12,10 @@
   The keys call the scheduler's own `/cron` through the board (`cxBoard.command`); on a board without it they are not drawn.
   The board hands the page its theme's values and the ready-made elements (`class="kit"`); what they do not give is below. The one
   theme value the board does not hand a page, the outline of what failed, is carried here, as the app's theme names it.
-  The list leaves the place after it free: rows another package writes in this tab are not this page's.
+  Under them, where `@comchatx/cx-background` has written any, its background commands, one row a command, read from its cards
+  (`command-<pid>-<bgN>-<start ms>.md`, `kind "command"`): the command as cx wrote it, its start with its mark, how long, and ■ that
+  stops a running one after a question (pi-background's own `/bg kill`) or × that removes an ended one (`/cx-background remove`).
+  With no such card the list and its heading are not drawn.
 -->
 <style>
   :root, [data-theme="light"] { --bad-line: #D8A398; }
@@ -36,6 +39,9 @@
   /* The name's words alone carry its whole text on hover: the tip shows over the words, never over the line's blank space. */
   .tk-name > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
+  /* A command as cx wrote it: one line, in the build's face for code; the whole of it on hover and in its name. */
+  .tk-command { display: block; padding-top: var(--space-2); color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
   /* The facts under the name: each a mark and its time, the next run at the line's end. */
   .tk-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-5); margin: 0; font-variant-numeric: tabular-nums; }
   .tk-facts > .tk-end { margin-inline-start: auto; }
@@ -47,7 +53,7 @@
   .tk-mark > svg { display: block; width: var(--size-small); height: var(--size-small); }
   .tk-mark[data-step="done"] { color: var(--quiet); }
   .tk-mark[data-step="failed"] { color: var(--bad); }
-  .tk-mark[data-step="todo"], .tk-mark[data-step="queued"] { color: var(--edge); }
+  .tk-mark[data-step="todo"], .tk-mark[data-step="stopped"], .tk-mark[data-step="queued"] { color: var(--edge); }
   .hc-spin { display: inline-block; width: var(--size-caption); height: var(--size-caption); border: 1.5px solid var(--live-edge); border-top-color: var(--ink); border-radius: var(--radius-round); animation: hc-spin 0.8s linear infinite; }
   @keyframes hc-spin { to { transform: rotate(1turn); } }
   @media (prefers-reduced-motion: reduce) { .hc-spin { animation: none; } }
@@ -110,16 +116,17 @@
   const WORDS = {
     zh: {
       seconds: (n) => `${n} 秒`, minutes: (n) => `${n} 分钟`, hoursMinutes: (hr, m) => `${hr} 小时 ${m} 分钟`,
-      lists: { schedule: "定时任务" },
+      lists: { schedule: "定时任务", command: "后台命令" },
       hourly: "每小时", daily: (t) => `每天 ${t}`, weekly: (day, t) => `每${day} ${t}`, weekdays: (t) => `工作日 ${t}`, everyHours: (n) => `每 ${n} 小时`, once: "不重复",
       dayNames: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
-      step: { todo: "下次运行", now: "正在运行", done: "已完成", failed: "失败" },
+      step: { todo: "下次运行", now: "正在运行", done: "已完成", failed: "失败", stopped: "已停止" },
       ran: (t) => `已运行 ${t}`,
       named: (words, name) => `${words}“${name}”`,
       move: "移到组织看板", moved: "已移到组织看板",
       // A Chinese name joined without spaces, any other with one each side, as main writes a name into a line.
       madeBy: (name) => (/^[\u4e00-\u9fff]/.test(name) ? `由${name}创建` : `由 ${name} 创建`),
-      run: "立即运行", del: "删除", cancel: "取消",
+      run: "立即运行", del: "删除", cancel: "取消", stop: "停止", remove: "移除",
+      stopAsk: (name) => `停止“${name}”？停止后无法继续。`,
       delAsk: (name) => `删除“${name}”？其运行记录会一并删除。此操作无法撤销。`, deleted: "已删除定时任务",
       runs: "运行记录", noRuns: "暂无运行记录", more: "显示更多",
       did: { success: "已完成", error: "失败", running: "正在运行", paused: "已暂停", resumed: "已恢复", queued: "排队中" }, didAt: (how, when) => `${when} ${how}`,
@@ -129,14 +136,15 @@
     },
     en: {
       seconds: (n) => `${n} sec`, minutes: (n) => `${n} min`, hoursMinutes: (hr, m) => `${hr} hr ${m} min`,
-      lists: { schedule: "Scheduled tasks" },
+      lists: { schedule: "Scheduled tasks", command: "Background commands" },
       hourly: "Hourly", daily: (t) => `Daily at ${t}`, weekly: (day, t) => `Every ${day} at ${t}`, weekdays: (t) => `Weekdays at ${t}`, everyHours: (n) => `Every ${n} hours`, once: "Once",
       dayNames: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
-      step: { todo: "Next run", now: "Running now", done: "Done", failed: "Failed" },
+      step: { todo: "Next run", now: "Running now", done: "Done", failed: "Failed", stopped: "Stopped" },
       ran: (t) => `Running for ${t}`,
       named: (words, name) => `${words} “${name}”`,
       move: "Move to organisation board", moved: "Moved to organisation board", madeBy: (name) => `Created by ${name}`,
-      run: "Run now", del: "Delete", cancel: "Cancel",
+      run: "Run now", del: "Delete", cancel: "Cancel", stop: "Stop", remove: "Remove",
+      stopAsk: (name) => `Stop “${name}”? It can't be resumed afterwards.`,
       delAsk: (name) => `Delete “${name}”? Its past runs will be deleted. This can't be undone.`, deleted: "Scheduled task deleted",
       runs: "Runs", noRuns: "No runs yet", more: "Show more",
       did: { success: "Done", error: "Failed", running: "Running now", paused: "Paused", resumed: "Resumed", queued: "Queued" }, didAt: (how, when) => `${how} · ${when}`,
@@ -163,8 +171,11 @@
     for (const d of paths) { const path = document.createElementNS(NS, "path"); path.setAttribute("d", d); svg.append(path); }
     return svg;
   };
-  /** The kind's mark before its list's name: a clock for the scheduled tasks. */
-  const KIND = { schedule: ["M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z", "M12 7.5V12l3 2"] };
+  /** The kind's mark before its list's name: a clock for the scheduled tasks, a prompt for the commands. */
+  const KIND = {
+    schedule: ["M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z", "M12 7.5V12l3 2"],
+    command: ["M4.5 5.5h15a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1z", "M7.5 10l2.5 2-2.5 2", "M12 14.5h4"],
+  };
 
   // ---- Reading a card: its front matter, one fact a line as JSON ----
   const time = (value) => { const at = Date.parse(value); return Number.isFinite(at) ? at : undefined; };
@@ -177,6 +188,7 @@
       if (at <= 0) continue;
       try { facts[line.slice(0, at)] = JSON.parse(line.slice(at + 2)); } catch { facts[line.slice(0, at)] = line.slice(at + 2); }
     }
+    if (facts.kind === "command") return commandCard(file, facts);
     if (facts.kind !== "task" || facts.type !== "schedule") return undefined;
     const runs = (Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at) })).filter((one) => one.at !== undefined);
     // A task run in a named helper is drawn from its helper's runs alone: the one at work, else the last it ended, else none; a pause is
@@ -197,6 +209,19 @@
       runs,
       owner: typeof facts.owner === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(facts.owner) ? facts.owner : undefined });
   }
+  /** How cx-background says a command stands, ended or not. */
+  const COMMAND_STATUS = new Set(["running", "exited", "killed", "failed", "cut"]);
+  /**
+   * A row of cx-background's: the command as cx wrote it, its start, how it stands, and once ended its exit code and end. Its file's name
+   * is its key, the job's process, id and start, which its × hands back; its job's id is what ■ stops.
+   */
+  function commandCard(file, facts) {
+    const key = /^command-(\d+-(bg\d+)-\d+)\.md$/.exec(file);
+    const start = typeof facts.start === "string" ? time(facts.start) : undefined;
+    if (key === null || typeof facts.command !== "string" || start === undefined || !COMMAND_STATUS.has(facts.status)) return undefined;
+    return { file, type: "command", key: key[1], job: key[2], name: facts.command, start, status: facts.status,
+      exit: Number.isInteger(facts.exit) ? facts.exit : undefined, end: typeof facts.end === "string" ? time(facts.end) : undefined };
+  }
   /** A row as its key draws it pressed, while the scheduler's command is out. */
   function pressedAs(one, press) {
     if (press === "off") return { ...one, enabled: false, next: undefined };
@@ -204,8 +229,16 @@
     if (press === "run") return { ...one, last: { status: "running", at: Date.now() } };
     return one;
   }
-  /** How a row stands: its prompt being handed to cx; off; its last run failed; else waiting for its next run. */
+  /**
+   * How a row stands. A command: at work; stopped before its end (by the seller, by a stopped answer, at its limit, or with cx's computer);
+   * ended well (exit code 0); else failed. A scheduled task: its prompt being handed to cx; its run queued in its helper's line; off; its last run failed; else waiting.
+   */
   function standing(one) {
+    if (one.type === "command") {
+      if (one.status === "running") return "running";
+      if (one.status === "killed" || one.status === "cut") return "stopped";
+      return one.status === "exited" && one.exit === 0 ? "done" : "failed";
+    }
     if (one.last?.status === "running") return "running";
     if (one.last?.status === "queued") return "queued";
     if (!one.enabled) return "off";
@@ -270,32 +303,50 @@
   const say = (words) => { hush(); saying = setTimeout(() => { said.textContent = words; }, 50); };
   /** The tasks asked about before a delete, the tasks whose runs are open, and those showing all of them. */
   const asking = new Set(), open = new Set(), every = new Set();
-  /** The tasks pi deleted whose card the package has not yet removed: not drawn again in between. */
+  /** The tasks pi deleted whose card is still listed: not drawn again in between. */
   const gone = new Set();
+  /**
+   * A command's ■ or × answered, waiting on its card: pi's answer says the command was handled, not that the job stopped or the row went
+   * (pi-background answers a kill for a job it no longer has with a warning). The card is the one record: the wait ends when a read finds
+   * it ended (■) or gone (×), or after SETTLE_MS, when the row is drawn as its card stands and the page says it was not done.
+   */
+  const settling = new Map();
+  /**
+   * How long a command's card is waited on: an allowance, not a bound. cx-background reads pi-background's end at its next look (each 1 s)
+   * and rewrites the card, and the board then tells the page its files changed: a few seconds. pi holds an end's report back while a turn
+   * streams, so an ordinary stop can land after the retry line; a later read then draws the card's end and ×, with nothing said again.
+   */
+  const SETTLE_MS = 10_000;
+  /** A key whose command is out, or whose card is waited on, shows the page's ring in place of its mark and takes no second press. */
+  const waits = (one, ...presses) => presses.includes(calling.get(one.file)) || presses.includes(settling.get(one.file)?.press);
+  const ring = () => h("span", { class: "hc-spin", "aria-hidden": "true" });
   const focusOn = (one, selector) => document.getElementById(one.file)?.querySelector(selector)?.focus({ preventScroll: true });
 
   /** The scheduler's own words for each key (`/cron run|enable|disable <id>`). */
   const VERBS = { run: "run", on: "enable", off: "disable", delete: "delete" };
   /** The package's own command: `sync` writes the tab's cards as the scheduler's file stands, and answers once they do. */
-  const COMMAND = "cx-background";
-  const refused = (error) => { if (error?.message === "unavailable") { keyed = false; hush(); } else say(w().notDone); };
+  const COMMAND = "cx-schedule";
+  /** A press that did not go through, whatever the reason, says so once; `unavailable` also takes the keys away: no command to call. */
+  const refused = (error) => { say(w().notDone); if (error?.message === "unavailable") keyed = false; };
   /**
-   * A press's command. The move is the package's own (`/cx-background move <id>`), on the presser's pi. Any other is the scheduler's,
-   * on the pi of the person whose conversation holds the task: on the organisation's board its card's `owner`.
+   * A press's command. A command's ■ is pi-background's own `/bg kill <bgN>`, its × cx-background's `/cx-background remove <key>`, on the
+   * seller's own pi. The move is the package's own (`/cx-schedule move <id>`), on the presser's pi. Any other is the scheduler's, on the
+   * pi of the person whose conversation holds the task: on the organisation's board its card's `owner`.
    */
-  const commandOf = (one, press) => (press === "move" ? ["cx-background", `move ${one.id}`] : ["cron", `${VERBS[press]} ${one.id}`, ...(onOrg() && one.owner !== undefined ? [{ person: one.owner }] : [])]);
+  const commandOf = (one, press) => (press === "stop" ? ["bg", `kill ${one.job}`] : press === "remove" ? ["cx-background", `remove ${one.key}`] : press === "move" ? [COMMAND, `move ${one.id}`] : ["cron", `${VERBS[press]} ${one.id}`, ...(onOrg() && one.owner !== undefined ? [{ person: one.owner }] : [])]);
   /** The package's sync, on the pi that wrote the row's card: on the organisation's board its owner's. */
   const syncOf = (one) => [COMMAND, "sync", ...(onOrg() && one.owner !== undefined ? [{ person: one.owner }] : [])];
   /** Which board the page is on, as the board says (`context.board`). */
   const onOrg = () => board?.context?.board === "organization";
   /**
-   * A press: the scheduler's command, called once on the seller's pi, then the package's `/cx-background sync`, which answers once the
+   * A press: the scheduler's command, called once on the seller's pi, then the package's `/cx-schedule sync`, which answers once the
    * tab's cards stand as the scheduler's file does. The row is drawn pressed while the two are out; then the tab is read once and the row
    * drawn as that read says. The answer is true where both were done; a refused scheduler command brings the row back as it was, and a
-   * refused sync is said, the row drawn as the read finds it.
+   * refused sync is said, the row drawn as the read finds it. A command's row calls no sync: answered, it waits on its card (`settling`),
+   * and the answer is true once a read finds the card ended (■) or gone (×), false where SETTLE_MS passes first.
    */
   async function pressOn(one, press) {
-    if (calling.has(one.file) || !keyed) return false;
+    if (calling.has(one.file) || settling.has(one.file) || !keyed) return false;
     calling.set(one.file, press);
     draw();
     try {
@@ -306,9 +357,21 @@
       draw();
       return false;
     }
+    if (one.type === "command") {
+      const settled = new Promise((done) => settling.set(one.file, { press, done, timer: setTimeout(() => {
+        settling.delete(one.file);
+        draw();
+        say(w().notDone);
+        done(false);
+      }, SETTLE_MS) }));
+      calling.delete(one.file);
+      await read();
+      return settled;
+    }
     if (press === "delete" || press === "move") gone.add(one.file);
+    // A command's row has no sync: cx-background writes its card itself, and the board says when its files change.
     let synced = true;
-    try { await board.command(...syncOf(one)); } catch (error) { synced = false; refused(error); }
+    if (one.type !== "command") try { await board.command(...syncOf(one)); } catch (error) { synced = false; refused(error); }
     answered.set(one.file, reads);
     await read();
     return synced;
@@ -320,6 +383,7 @@
     if (step === "now") return h("span", { class: "hc-spin", "aria-hidden": "true" });
     if (step === "done") return draft('<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.8 8.3l2.2 2.2 4.2-4.6" fill="none" stroke="var(--raised)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>');
     if (step === "failed") return draft('<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" fill="none" stroke="var(--raised)" stroke-width="1.6" stroke-linecap="round"/>');
+    if (step === "stopped") return draft('<circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.2 8h5.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>');
     return draft('<circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2.4 2.2"/>');
   }
   /** One fact: a mark, then its time; its words for a screen reader after the time. */
@@ -330,10 +394,10 @@
   /** A run waiting in its helper's line: the dashed ring, then 「{time} 排队中」 / "Queued · {time}", as the helper card says it. */
   const queued = (at) => h("span", { class: "tk-fact", "data-step": "queued" },
     h("span", { class: "tk-mark", "data-step": "queued" }, stepMark("queued")), h("span", { dir: "auto" }, w().didAt(w().did.queued, rowTime(at))));
-  /** How long, ticking on its own while under way. */
-  const age = (from) => {
-    const t = span(Math.max(0, Math.floor((Date.now() - from) / 1000)));
-    return h("span", { class: "tk-age", "data-since": String(from), "aria-label": w().ran(t) }, t);
+  /** How long: ticking on its own while under way, else from its start to its end; at the line's end where `end` says. */
+  const age = (from, to, end) => {
+    const t = span(Math.max(0, Math.floor(((to ?? Date.now()) - from) / 1000)));
+    return h("span", { class: `tk-age${end ? " tk-end" : ""}`, ...(to === undefined ? { "data-since": String(from), "aria-label": w().ran(t) } : {}) }, t);
   };
 
   function facts(one) {
@@ -375,7 +439,7 @@
     const made = maker !== undefined && h("span", { class: "tk-person", role: "img", "aria-label": w().madeBy(named), title: w().madeBy(named) }, maker.letter);
     // On one's own board, where the board says the person is a member of an organisation, the move key: the organisation's mark.
     const org = board?.context?.board === "own" ? board?.context?.organization : undefined;
-    const move = typeof org?.letter === "string" && org.letter !== "" && h("button", { type: "button", class: "hc-mark", "data-act": "move", "aria-label": w().named(w().move, one.name), title: w().move,
+    const move = typeof org?.letter === "string" && org.letter !== "" && h("button", { type: "button", class: "hc-mark", "data-act": "move", "aria-label": w().named(w().move, one.name), title: w().move, "aria-disabled": waits(one, "move") && "true",
       onclick: () => {
         // Answered, the row leaves and the keyboard goes on as a delete hands it on: the row after it, else the one before; there its
         // move key, else its first key; with none left, the empty line. Refused, the row stays and the page says so.
@@ -389,7 +453,7 @@
           const next = left[Math.min(place, left.length - 1)];
           (next?.querySelector('[data-act="move"]') ?? next?.querySelector(".tk-keys [data-act]") ?? page.querySelector(".board-empty"))?.focus({ preventScroll: true });
         });
-      } }, h("span", { class: "tk-org", "aria-hidden": "true" }, h("span", {}, org.letter)));
+      } }, waits(one, "move") ? ring() : h("span", { class: "tk-org", "aria-hidden": "true" }, h("span", {}, org.letter)));
     const keys = !keyed || !one.agrees ? (made ? [made] : []) : [made, move,
       runs ? h("button", { type: "button", class: "hc-mark", "data-act": "run", "aria-label": w().named(w().run, one.name), title: w().run,
         onclick: () => { pressOn(one, "run"); focusOn(one, '[data-act="switch"]'); say(w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
@@ -398,8 +462,8 @@
         onkeydown: (event) => { if (event.key === " ") { event.preventDefault(); if (!event.repeat) turn(one); } },
         onkeyup: (event) => { if (event.key === " ") event.preventDefault(); } }, h("i", { "aria-hidden": "true" })),
       // Delete, as a command's ×: the question first, across the row.
-      h("button", { type: "button", class: "hc-mark", "data-act": "delete", "aria-label": w().named(w().del, one.name), title: w().del,
-        onclick: () => { if (calling.has(one.file)) return; asking.add(one.file); draw(); focusOn(one, '[data-act="keep"]'); } }, icon("M6.5 6.5l11 11", "M17.5 6.5l-11 11")),
+      h("button", { type: "button", class: "hc-mark", "data-act": "delete", "aria-label": w().named(w().del, one.name), title: w().del, "aria-disabled": waits(one, "delete") && "true",
+        onclick: () => { if (calling.has(one.file) || settling.has(one.file)) return; asking.add(one.file); draw(); focusOn(one, '[data-act="keep"]'); } }, waits(one, "delete") ? ring() : icon("M6.5 6.5l11 11", "M17.5 6.5l-11 11")),
     ];
     const keep = () => { asking.delete(one.file); draw(); focusOn(one, '[data-act="delete"]'); };
     const ask = keyed && one.agrees && asking.has(one.file) && h("div", { class: "hc-ask", role: "group", "aria-label": w().delAsk(one.name),
@@ -434,22 +498,67 @@
       h("div", { class: "bp-words" }, name, facts(one)), h("div", { class: "tk-keys" }, keys), ask, shows && runsOf(one));
   }
 
-  // ---- The page: the scheduled tasks by their next run, the ones off after them ----
+  // ---- A command's row: the command, its mark and start, how long, and ■ while at work or × once ended ----
+  /** A command's facts: its mark and start, then how long at the line's end; a cut command has no end, so no span is drawn. */
+  function commandFacts(one) {
+    const state = standing(one);
+    const step = { running: "now", done: "done", failed: "failed", stopped: "stopped" }[state];
+    return h("p", { class: "bp-line tk-facts" }, fact(step, one.start),
+      state === "running" ? age(one.start, undefined, true) : one.end !== undefined && age(one.start, one.end, true));
+  }
+  function commandRow(one) {
+    const state = standing(one);
+    // While ■'s stop is out the row stays as its card says, running, with the ring in ■'s place and no ×; × waits on its own the same way.
+    const out = (act) => waits(one, act);
+    const key = (act, words, paths, onclick) => h("button", { type: "button", class: "hc-mark", "data-act": act, "aria-label": w().named(words, one.name), title: words, "aria-disabled": out(act) && "true", onclick }, out(act) ? ring() : icon(...paths));
+    const keys = !keyed ? [] : state === "running"
+      ? [key("stop", w().stop, ["M6.5 6.5h11v11h-11z"], () => { if (calling.has(one.file) || settling.has(one.file)) return; asking.add(one.file); draw(); focusOn(one, '[data-act="keep"]'); })]
+      : [key("remove", w().remove, ["M6.5 6.5l11 11", "M17.5 6.5l-11 11"], () => {
+        if (calling.has(one.file) || settling.has(one.file)) return;
+        // Answered, the row leaves and the keyboard goes on as main's board hands it on when a card leaves: the row after it as they stood,
+        // else the one before; there its ×, else its first key; with none left, the empty line. Refused, the row stays and the page says so.
+        const place = [...page.querySelectorAll(".tk-row")].findIndex((each) => each.id === one.file);
+        pressOn(one, "remove").then((done) => {
+          if (!done || (document.activeElement !== document.body && document.activeElement !== null)) return;
+          const left = [...page.querySelectorAll(".tk-row")];
+          const next = left[Math.min(place, left.length - 1)];
+          (next?.querySelector('[data-act="remove"]') ?? next?.querySelector(".tk-keys [data-act]") ?? page.querySelector(".board-empty"))?.focus({ preventScroll: true });
+        });
+      })];
+    // ■ asks first, the signed helper card's question across the row; Escape and 取消 keep the command running.
+    const keep = () => { asking.delete(one.file); draw(); focusOn(one, '[data-act="stop"]'); };
+    const ask = keyed && state === "running" && asking.has(one.file) && h("div", { class: "hc-ask", role: "group", "aria-label": w().stopAsk(one.name),
+      onkeydown: (event) => { if (event.key === "Escape") { event.preventDefault(); keep(); } } },
+      h("p", { dir: "auto" }, w().stopAsk(one.name)), h("div", {},
+        h("button", { type: "button", "data-act": "keep", onclick: keep }, w().cancel),
+        h("button", { type: "button", "data-act": "stop-yes", onclick: () => {
+          asking.delete(one.file);
+          pressOn(one, "stop").then((done) => focusOn(one, done ? '[data-act="remove"]' : '[data-act="stop"]'));
+          focusOn(one, '[data-act="stop"]');
+        } }, w().stop)));
+    const name = h("code", { class: "tk-command", id: `${one.file}-name`, dir: "ltr", title: one.name }, one.name);
+    return h("li", { class: "bp-row tk-row", id: one.file, "data-kind": "command", "data-state": state, "aria-labelledby": `${one.file}-name` },
+      h("div", { class: "bp-words" }, name, commandFacts(one)), h("div", { class: "tk-keys" }, keys), ask);
+  }
+
+  // ---- The page: the scheduled tasks by their next run, the ones off after them; then the commands, the ones at work first, the rest
+  // by their start, newest first ----
   const off = (one) => (standing(one) === "off" ? 1 : 0);
-  const schedules = (all) => all.sort((a, b) => off(a) - off(b) || (a.next ?? Infinity) - (b.next ?? Infinity) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.file < b.file ? -1 : 1));
+  const schedules = (all) => all.filter((one) => one.type !== "command").sort((a, b) => off(a) - off(b) || (a.next ?? Infinity) - (b.next ?? Infinity) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.file < b.file ? -1 : 1));
+  const commands = (all) => all.filter((one) => one.type === "command").sort((a, b) => (standing(a) === "running" ? 0 : 1) - (standing(b) === "running" ? 0 : 1) || b.start - a.start || (a.file < b.file ? -1 : 1));
   function list(kind, rows) {
     if (rows.length === 0) return null;
     const name = w().lists[kind];
     return h("section", { class: "tk-list", "aria-labelledby": `list-${kind}` },
       h("h2", { class: "bp-head tk-head", id: `list-${kind}` }, icon(...KIND[kind]), h("span", {}, name), h("span", { class: "tk-count" }, String(rows.length))),
-      h("ul", { class: "bp-rows" }, rows.map(row)));
+      h("ul", { class: "bp-rows" }, rows.map(kind === "command" ? commandRow : row)));
   }
   function draw() {
     const focused = document.activeElement;
     const held = focused?.closest?.(".tk-row") ? { file: focused.closest(".tk-row").id, act: focused.dataset.act } : undefined;
     // A card with an owner is the organisation's: drawn on its board alone, never as one's own.
     const all = [...cards.values()].filter((one) => !gone.has(one.file) && (one.owner === undefined || onOrg())).map((one) => (calling.has(one.file) ? pressedAs(one, calling.get(one.file)) : one)).filter(Boolean);
-    page.replaceChildren(...(all.length === 0 ? [h("p", { class: "board-empty", tabindex: "-1" }, w().empty)] : [list("schedule", schedules(all))]));
+    page.replaceChildren(...(all.length === 0 ? [h("p", { class: "board-empty", tabindex: "-1" }, w().empty)] : [list("schedule", schedules(all)), list("command", commands(all))].filter(Boolean)));
     if (held?.act) {
       const again = document.getElementById(held.file)?.querySelector(`[data-act="${held.act}"]`);
       (again ?? document.getElementById(held.file)?.querySelector('[data-act="switch"]'))?.focus({ preventScroll: true });
@@ -474,7 +583,7 @@
       if (files.length > 0) draw();
       return;
     }
-    const ours = listed.filter((one) => one.file.startsWith("schedule-") && one.file.endsWith(".md"));
+    const ours = listed.filter((one) => (one.file.startsWith("schedule-") || one.file.startsWith("command-")) && one.file.endsWith(".md"));
     for (const file of gone) if (!ours.some((one) => one.file === file)) gone.delete(file);
     const pressed = new Set(settles());
     const now = new Map();
@@ -488,11 +597,21 @@
     if (mine !== reads) return;
     cards.clear();
     for (const [file, card] of now) cards.set(file, card);
+    // A waited-on card that ended, or went: the row as the card now says, which is said.
+    for (const [file, wait] of [...settling]) {
+      const card = cards.get(file);
+      if (wait.press === "stop" ? card?.status === "running" : card !== undefined) continue;
+      clearTimeout(wait.timer);
+      settling.delete(file);
+      if (card !== undefined) say(w().step[standing(card)]);
+      wait.done(true);
+    }
     settle(settles());
     draw();
   }
   board.on("files", read);
   board.on("context", () => { root.lang = zh() ? "zh" : "en"; document.title = w().page; draw(); });
+  root.lang = zh() ? "zh" : "en";
   document.title = w().page;
   read();
   // Each time under way ticks on its own, the row left as it is.

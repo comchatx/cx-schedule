@@ -35,7 +35,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", extra: Record<string, s
   const written: string[] = [];
   /** How pi answers the next scheduler command; "handled" unless a test says otherwise. */
   const answer = { next: (): Promise<string> => Promise.resolve("handled") };
-  /** Each `/cx-background sync` the page called, and how the package answers it: by default the cards already stand, "handled". */
+  /** Each `/cx-schedule sync` the page called, and how the package answers it: by default the cards already stand, "handled". */
   const synced: string[] = [];
   const sync = { next: (): Promise<string> => Promise.resolve("handled") };
   const cxBoard: Record<string, unknown> = {
@@ -46,7 +46,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", extra: Record<string, s
     write: async (file: string) => { written.push(file); throw new Error("not this page's"); },
   };
   if (commands) cxBoard["command"] = (name: string, text: string, options?: { person?: string }) => {
-    if (name === "cx-background" && text === "sync") { synced.push(`${text}${options === undefined ? "" : ` ${JSON.stringify(options)}`}`); return sync.next(); }
+    if (name === "cx-schedule" && text === "sync") { synced.push(`${text}${options === undefined ? "" : ` ${JSON.stringify(options)}`}`); return sync.next(); }
     called.push(`${name} ${text}${options === undefined ? "" : ` ${JSON.stringify(options)}`}`);
     return answer.next();
   };
@@ -285,10 +285,11 @@ it("says main's own line only where the call is refused, the row back as its car
   expect(await p.said()).toBe("");
 });
 
-it("on a board that cannot call a command the cards are drawn without keys, and a call answered unavailable takes the keys away, saying nothing", async () => {
+it("on a board that cannot call a command the cards are drawn without keys and nothing is said; a scheduled row's press answered unavailable says main's line once, then the keys go", async () => {
   const bare = page([card("one", { name: "价格检查" })], "zh", {}, false);
   await settle();
   expect(rows(bare.document)).toEqual([["价格检查", "waiting", ["工作日 08:30", "明天 08:30"], ["todo"], false, undefined, undefined]]);
+  expect(await bare.said()).toBe("");
   for (const act of ["switch", "run"] as const) {
     const old = page([card("one", { name: "价格检查" })]);
     await settle();
@@ -297,7 +298,8 @@ it("on a board that cannot call a command the cards are drawn without keys, and 
     await settle();
     expect(old.document.querySelector('.tk-keys [data-act]')).toBeNull();
     expect(old.row("one").querySelector(".hc-spin")).toBeNull();
-    expect(await old.said()).toBe("");
+    expect(await old.said()).toBe("没有成功，请重试。");
+    expect(old.synced).toEqual([]);
   }
 });
 
@@ -507,7 +509,7 @@ it("on one's own board, in an organisation, the move key stands before ▶: the 
   (move as unknown as { focus(): void; click(): void }).focus();
   (move as unknown as { click(): void }).click();
   await settle();
-  expect(p.called).toEqual(["cx-background move one"]);
+  expect(p.called).toEqual(["cx-schedule move one"]);
   expect(p.row("one")).not.toBeNull();
   expect(await p.said()).toBe("");
   out[0]!.resolve("handled");
@@ -760,4 +762,285 @@ it("a record with no helper, or a plain task, is drawn as before: no 排队中",
 it("under reduced motion the ring stands", () => {
   const html = readFileSync(join(ROOT, "page", "tasks.html"), "utf8");
   expect(html).toContain("@media (prefers-reduced-motion: reduce) { .hc-spin { animation: none; } }");
+});
+
+// ---- The background commands, read from the cards @comchatx/cx-background writes in the tab ----
+
+/** A card of cx-background's, its facts one a line as JSON, as that package writes it. */
+const command = (pid: number, job: string, start: string, facts: Record<string, unknown> = {}): [string, string] => {
+  const file = `command-${pid}-${job}-${Date.parse(start)}.md`;
+  const all = { kind: "command", log: `/tmp/${job}.log`, pid, job, command: `python3 ${job}.py`, start, status: "running", ...facts };
+  return [file, `---\n${Object.entries(all).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n`];
+};
+const commandRows = (document: Window["document"]) => [...document.querySelectorAll('.tk-row[data-kind="command"]')].map((one) => [
+  one.querySelector(".tk-command")?.textContent, one.getAttribute("data-state"),
+  [...one.querySelectorAll(".tk-fact > span[dir], .tk-age")].map((part) => part.textContent),
+  [...one.querySelectorAll(".tk-mark")].map((mark) => mark.getAttribute("data-step")),
+  [...one.querySelectorAll(".tk-keys [data-act]")].map((key) => key.getAttribute("data-act")),
+]);
+
+it("draws the commands under the scheduled tasks as the sheet signs them: running first, then the newest start; each its mark, start and how long", async () => {
+  const p = page([card("weekday", { name: "价格检查" })], "zh", Object.fromEntries([
+    command(7, "bg1", at(3, 9, 48)),
+    command(7, "bg2", at(3, 9, 0), { status: "exited", exit: 0, end: at(3, 9, 6) }),
+    command(7, "bg3", at(3, 8, 0), { status: "exited", exit: 2, end: at(3, 8, 3) }),
+    command(7, "bg4", at(3, 7, 0), { status: "killed", end: at(3, 7, 12) }),
+    command(6, "bg1", at(2, 18, 31), { status: "cut", cause: "quit", told: true }),
+    command(5, "bg9", at(3, 9, 30), { status: "failed", end: at(3, 9, 31) }),
+  ]));
+  await settle();
+  const heads = [...p.document.querySelectorAll(".tk-head")].map((one) => one.textContent);
+  expect(heads).toEqual(["定时任务1", "后台命令6"]);
+  expect(p.document.querySelectorAll(".tk-head > svg")).toHaveLength(2);
+  expect(commandRows(p.document)).toEqual([
+    ["python3 bg1.py", "running", ["09:48", "12 分钟"], ["now"], ["stop"]],
+    ["python3 bg9.py", "failed", ["09:30", "1 分钟"], ["failed"], ["remove"]],
+    ["python3 bg2.py", "done", ["09:00", "6 分钟"], ["done"], ["remove"]],
+    ["python3 bg3.py", "failed", ["08:00", "3 分钟"], ["failed"], ["remove"]],
+    ["python3 bg4.py", "stopped", ["07:00", "12 分钟"], ["stopped"], ["remove"]],
+    // Cut with cx's computer: no end, so no span.
+    ["python3 bg1.py", "stopped", ["昨天 18:31"], ["stopped"], ["remove"]],
+  ]);
+  const running = p.document.getElementById(command(7, "bg1", at(3, 9, 48))[0])!;
+  expect(running.querySelector(".tk-command")?.getAttribute("title")).toBe("python3 bg1.py");
+  expect(running.querySelector(".tk-age")?.getAttribute("data-since")).toBe(String(Date.parse(at(3, 9, 48))));
+  expect(running.querySelector(".tk-age")?.getAttribute("aria-label")).toBe("已运行 12 分钟");
+  expect(running.querySelector('[data-act="stop"]')?.getAttribute("aria-label")).toBe("停止“python3 bg1.py”");
+  expect(running.querySelector('[data-act="stop"]')?.getAttribute("title")).toBe("停止");
+  expect(p.document.getElementById(command(7, "bg2", at(3, 9, 0))[0])!.querySelector('[data-act="remove"]')?.getAttribute("aria-label")).toBe("移除“python3 bg2.py”");
+});
+
+it("in English, the heading and the keys' words are the sheet's", async () => {
+  const p = page([], "en", Object.fromEntries([command(7, "bg1", at(3, 9, 48)), command(7, "bg2", at(3, 9, 0), { status: "exited", exit: 0, end: at(3, 9, 6) })]));
+  await settle();
+  expect([...p.document.querySelectorAll(".tk-head")].map((one) => one.textContent)).toEqual(["Background commands2"]);
+  expect(commandRows(p.document).map((one) => one[2])).toEqual([["09:48", "12 min"], ["09:00", "6 min"]]);
+  expect(p.document.querySelector('[data-act="stop"]')?.getAttribute("aria-label")).toBe("Stop “python3 bg1.py”");
+  expect(p.document.querySelector('[data-act="remove"]')?.getAttribute("title")).toBe("Remove");
+});
+
+it("no commands list and no heading for it without a command card; a file it cannot read, or not named as cx-background names its cards, draws no row", async () => {
+  const p = page([card("weekday", { name: "价格检查" })], "zh", {
+    "command-7-bg1.md": command(7, "bg1", at(3, 9))[1],
+    [command(7, "bg2", at(3, 9))[0]]: "not a card\n",
+    [command(7, "bg3", at(3, 9))[0]]: command(7, "bg3", at(3, 9), { status: "lost" })[1],
+  });
+  await settle();
+  expect([...p.document.querySelectorAll(".tk-head")].map((one) => one.textContent)).toEqual(["定时任务1"]);
+  expect(p.document.querySelectorAll('[data-kind="command"]')).toHaveLength(0);
+});
+
+it("■ asks the signed question first; 取消 and Escape keep it running; 停止 calls pi-background's own /bg kill, the ring stands until the card ends, then ⊖, × and 已停止", async () => {
+  const [file, text] = command(7, "bg3", at(3, 9, 48));
+  const p = page([], "zh", { [file]: text });
+  await settle();
+  const press = (act: string) => (p.document.getElementById(file)!.querySelector(`[data-act="${act}"]`) as unknown as { click(): void }).click();
+  press("stop");
+  await settle();
+  const ask = p.document.getElementById(file)!.querySelector(".hc-ask")!;
+  expect(ask.querySelector("p")?.textContent).toBe("停止“python3 bg3.py”？停止后无法继续。");
+  expect([...ask.querySelectorAll("button")].map((one) => one.textContent)).toEqual(["取消", "停止"]);
+  expect(p.document.activeElement).toBe(ask.querySelector('[data-act="keep"]'));
+  press("keep");
+  await settle();
+  expect(p.document.activeElement).toBe(p.document.getElementById(file)!.querySelector('[data-act="stop"]'));
+  press("stop");
+  await settle();
+  p.document.getElementById(file)!.querySelector(".hc-ask")!.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await settle();
+  expect(p.document.getElementById(file)!.querySelector(".hc-ask")).toBeNull();
+  expect(p.called).toEqual([]);
+  const out = held(p);
+  press("stop");
+  await settle();
+  press("stop-yes");
+  await settle();
+  expect(p.called).toEqual(["bg kill bg3"]);
+  expect(p.synced).toEqual([]);
+  // While the kill is out the row is as its card says, running: the ring in ■'s place, no ×, nothing said.
+  const ringed = () => p.document.getElementById(file)!.querySelector('[data-act="stop"] .hc-spin') !== null;
+  expect(commandRows(p.document)).toEqual([["python3 bg3.py", "running", ["09:48", "12 分钟"], ["now"], ["stop"]]]);
+  expect(ringed()).toBe(true);
+  expect(p.document.activeElement).toBe(p.document.getElementById(file)!.querySelector('[data-act="stop"]'));
+  expect(await p.said()).toBe("");
+  out[0]!.resolve("handled");
+  await settle();
+  // Handled, and cx-background has not yet written the end: still running, the ring standing.
+  expect(commandRows(p.document)[0]![1]).toBe("running");
+  expect(ringed()).toBe(true);
+  await p.hear("files");
+  expect(commandRows(p.document)[0]![1]).toBe("running");
+  expect(await p.said()).toBe("");
+  // The card ends: ⊖, × under the keyboard, and the page says so.
+  p.store.set(file, { text: command(7, "bg3", at(3, 9, 48), { status: "killed", end: at(3, 9, 59) })[1], modified: 2 });
+  await p.hear("files");
+  expect(commandRows(p.document)).toEqual([["python3 bg3.py", "stopped", ["09:48", "11 分钟"], ["stopped"], ["remove"]]]);
+  expect(p.document.activeElement).toBe(p.document.getElementById(file)!.querySelector('[data-act="remove"]'));
+  expect(await p.said()).toBe("已停止");
+});
+
+it("a handled ■ whose card still says running is not stopped: no 已停止, no ×; after 10 s ■ returns and the page says main's line", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.setSystemTime(new Date(2026, 11, 3, 10, 0));
+  const tick = async (ms = 0) => { for (let n = 0; n < 20; n++) await vi.advanceTimersByTimeAsync(n === 0 ? ms : 0); };
+  const [file, text] = command(7, "bg3", at(3, 9, 48));
+  const p = page([], "zh", { [file]: text });
+  await tick();
+  const press = (act: string) => (p.document.getElementById(file)!.querySelector(`[data-act="${act}"]`) as unknown as { click(): void }).click();
+  const said = () => p.document.getElementById("said")!.textContent;
+  // pi-background answers a kill for a job it no longer has with a warning: the platform hands that back as handled.
+  press("stop");
+  await tick();
+  press("stop-yes");
+  await tick(100);
+  expect(p.called).toEqual(["bg kill bg3"]);
+  // The board says the files changed, and the card still says running. (`hear` waits on real timers, which this case fakes.)
+  void p.hear("files");
+  await tick(9_000);
+  expect(commandRows(p.document)).toEqual([["python3 bg3.py", "running", ["09:48", "12 分钟"], ["now"], ["stop"]]]);
+  expect(p.document.getElementById(file)!.querySelector('[data-act="stop"] .hc-spin')).not.toBeNull();
+  expect(p.document.querySelector('[data-act="remove"]')).toBeNull();
+  expect(said()).not.toBe("已停止");
+  await tick(1_100);
+  expect(commandRows(p.document)).toEqual([["python3 bg3.py", "running", ["09:48", "12 分钟"], ["now"], ["stop"]]]);
+  expect(p.document.getElementById(file)!.querySelector('[data-act="stop"] .hc-spin')).toBeNull();
+  expect(p.document.activeElement).toBe(p.document.getElementById(file)!.querySelector('[data-act="stop"]'));
+  expect(said()).toBe("没有成功，请重试。");
+});
+
+it("a handled × whose file is still listed keeps the row with the ring; it goes when a read no longer finds the file", async () => {
+  const [one, oneText] = command(7, "bg2", at(3, 9, 0), { status: "exited", exit: 0, end: at(3, 9, 6) });
+  const p = page([], "zh", { [one]: oneText });
+  await settle();
+  (p.document.getElementById(one)!.querySelector('[data-act="remove"]') as unknown as { click(): void }).click();
+  await settle();
+  expect(p.called).toEqual([`cx-background remove 7-bg2-${Date.parse(at(3, 9, 0))}`]);
+  expect(p.document.getElementById(one)!.querySelector('[data-act="remove"] .hc-spin')).not.toBeNull();
+  p.store.delete(one);
+  await p.hear("files");
+  expect(p.document.getElementById(one)).toBeNull();
+});
+
+it("a refused ■ leaves the command running, ■ back under the keyboard, and says main's line", async () => {
+  const [file, text] = command(7, "bg3", at(3, 9, 48));
+  const p = page([], "zh", { [file]: text });
+  await settle();
+  const press = (act: string) => (p.document.getElementById(file)!.querySelector(`[data-act="${act}"]`) as unknown as { click(): void }).click();
+  p.answer.next = () => Promise.reject(new Error("command_error"));
+  press("stop");
+  await settle();
+  press("stop-yes");
+  await settle();
+  expect(p.called).toEqual(["bg kill bg3"]);
+  expect(commandRows(p.document)).toEqual([["python3 bg3.py", "running", ["09:48", "12 分钟"], ["now"], ["stop"]]]);
+  expect(p.document.activeElement).toBe(p.document.getElementById(file)!.querySelector('[data-act="stop"]'));
+  expect(await p.said()).toBe("没有成功，请重试。");
+});
+
+it("a confirmed 停止 answered unavailable says main's line once, then the keys go; the command runs on as its card says", async () => {
+  const [file, text] = command(7, "bg3", at(3, 9, 48));
+  const p = page([], "zh", { [file]: text });
+  await settle();
+  const press = (act: string) => (p.document.getElementById(file)!.querySelector(`[data-act="${act}"]`) as unknown as { click(): void }).click();
+  p.answer.next = () => Promise.reject(new Error("unavailable"));
+  press("stop");
+  await settle();
+  press("stop-yes");
+  await settle();
+  expect(p.called).toEqual(["bg kill bg3"]);
+  expect(await p.said()).toBe("没有成功，请重试。");
+  expect(commandRows(p.document)).toEqual([["python3 bg3.py", "running", ["09:48", "12 分钟"], ["now"], []]]);
+  expect(p.document.querySelector(".tk-keys .hc-spin")).toBeNull();
+});
+
+it("× calls cx-background's own remove with the row's key; answered, the row goes and the keyboard goes on; refused, it stays and the page says so", async () => {
+  const [one, oneText] = command(7, "bg2", at(3, 9, 0), { status: "exited", exit: 0, end: at(3, 9, 6) });
+  const [two, twoText] = command(7, "bg1", at(3, 8, 0), { status: "exited", exit: 1, end: at(3, 8, 6) });
+  const p = page([], "zh", { [one]: oneText, [two]: twoText });
+  await settle();
+  const press = (file: string, act: string) => (p.document.getElementById(file)!.querySelector(`[data-act="${act}"]`) as unknown as { click(): void }).click();
+  p.answer.next = () => Promise.reject(new Error("command_error"));
+  press(one, "remove");
+  await settle();
+  expect(p.called).toEqual([`cx-background remove 7-bg2-${Date.parse(at(3, 9, 0))}`]);
+  expect(p.document.getElementById(one)).not.toBeNull();
+  expect(await p.said()).toBe("没有成功，请重试。");
+  p.answer.next = () => { p.store.delete(one); return Promise.resolve("handled"); };
+  press(one, "remove");
+  await settle();
+  expect(p.document.getElementById(one)).toBeNull();
+  expect(p.document.activeElement).toBe(p.document.getElementById(two)!.querySelector('[data-act="remove"]'));
+  expect([...p.document.querySelectorAll(".tk-head")].map((head) => head.textContent)).toEqual(["后台命令1"]);
+  p.answer.next = () => { p.store.delete(two); return Promise.resolve("handled"); };
+  press(two, "remove");
+  await settle();
+  expect(p.document.activeElement).toBe(p.document.querySelector(".board-empty"));
+  expect(p.synced).toEqual([]);
+  expect(p.written).toEqual([]);
+});
+
+it("no ■ and no × on a board that cannot call a command", async () => {
+  const p = page([], "zh", Object.fromEntries([command(7, "bg1", at(3, 9, 48)), command(7, "bg2", at(3, 9, 0), { status: "exited", exit: 0, end: at(3, 9, 6) })]), false);
+  await settle();
+  expect(commandRows(p.document).map((one) => one[4])).toEqual([[], []]);
+});
+
+it("a key whose command is out shows the page's ring and takes no second press: Delete, Move, and a command's × behind ■ and its own", async () => {
+  const [file, text] = command(7, "bg3", at(3, 9, 48));
+  const [ended, endedText] = command(7, "bg2", at(3, 9, 0), { status: "exited", exit: 0, end: at(3, 9, 6) });
+  const p = page([card("one", { name: "价格检查", next: at(3, 11) }), card("two", { name: "评论", next: at(3, 12) })], "zh", { [file]: text, [ended]: endedText }, true, { ...ORG, board: "own" });
+  await settle();
+  const key = (id: string, act: string) => p.document.getElementById(id)!.querySelector(`[data-act="${act}"]`)!;
+  const press = (id: string, act: string) => (key(id, act) as unknown as { click(): void }).click();
+  const waiting = (id: string, act: string) => [key(id, act).querySelector(".hc-spin") !== null, key(id, act).getAttribute("aria-disabled")];
+  const out = held(p);
+  press("schedule-one.md", "delete");
+  await settle();
+  press("schedule-one.md", "delete-yes");
+  await settle();
+  expect(waiting("schedule-one.md", "delete")).toEqual([true, "true"]);
+  expect(key("schedule-one.md", "delete").querySelector("svg")).toBeNull();
+  press("schedule-one.md", "delete");
+  await settle();
+  expect(p.document.getElementById("schedule-one.md")!.querySelector(".hc-ask")).toBeNull();
+  press("schedule-two.md", "move");
+  await settle();
+  expect(waiting("schedule-two.md", "move")).toEqual([true, "true"]);
+  expect(key("schedule-two.md", "move").querySelector(".tk-org")).toBeNull();
+  press("schedule-two.md", "move");
+  await settle();
+  expect(p.called).toEqual(["cron delete one", "cx-schedule move two"]);
+  // Refused, the key returns.
+  out[1]!.reject(new Error("command_error"));
+  await settle();
+  expect(waiting("schedule-two.md", "move")).toEqual([false, null]);
+  expect(key("schedule-two.md", "move").querySelector(".tk-org")?.textContent).toBe("A");
+  press(file, "stop");
+  await settle();
+  press(file, "stop-yes");
+  await settle();
+  expect(waiting(file, "stop")).toEqual([true, "true"]);
+  expect(key(file, "stop").querySelector("svg")).toBeNull();
+  press(file, "stop");
+  await settle();
+  expect(p.document.getElementById(file)!.querySelector(".hc-ask")).toBeNull();
+  expect(p.document.getElementById(file)!.querySelector('[data-act="remove"]')).toBeNull();
+  press(ended, "remove");
+  await settle();
+  expect(waiting(ended, "remove")).toEqual([true, "true"]);
+  expect(p.called).toEqual(["cron delete one", "cx-schedule move two", "bg kill bg3", `cx-background remove 7-bg2-${Date.parse(at(3, 9, 0))}`]);
+  out[2]!.resolve("handled");
+  await settle();
+  // Handled, the card still running: the ring stands.
+  expect(waiting(file, "stop")).toEqual([true, "true"]);
+  p.store.set(file, { text: command(7, "bg3", at(3, 9, 48), { status: "killed", end: at(3, 9, 59) })[1], modified: 2 });
+  await p.hear("files");
+  expect(waiting(file, "remove")).toEqual([false, null]);
+  expect(commandRows(p.document).find((one) => one[0] === "python3 bg3.py")![1]).toBe("stopped");
+});
+
+it("the page names its language at first paint, before the board says anything more", async () => {
+  const p = page([], "en");
+  expect(p.document.documentElement.getAttribute("lang")).toBe("en");
+  expect(p.document.title).toBe("Background tasks");
 });

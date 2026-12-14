@@ -19,8 +19,11 @@ export async function until<T>(read: () => T | undefined, what: string): Promise
   throw new Error(`never: ${what}`);
 }
 
-/** pi with the scheduler and the given extensions; `wrap` stands between the scheduler and pi, as a fixture needs. */
-export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], wrap: (pi: ExtensionAPI) => ExtensionAPI = (pi) => pi, member = false) {
+/**
+ * pi with the scheduler and the given extensions; `wrap` stands between the scheduler and pi, as a fixture needs. `packages` are package
+ * directories pi loads as it loads an installed package, each by its own `pi.extensions`.
+ */
+export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], wrap: (pi: ExtensionAPI) => ExtensionAPI = (pi) => pi, member = false, packages: readonly string[] = []) {
   const home = scratch();
   const agentDir = join(home, ".pi", "agent");
   const cwd = join(home, "tenant");
@@ -37,7 +40,7 @@ export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], w
   vi.stubEnv("CX_PERSON_FACTS", `Their board directory is ${person}/.${member ? `\nThey are a member of an organization, whose board every member sees and changes alike; its directory is ${org}/.` : ""}`);
   const faux = fauxProvider();
   const resourceLoader = new DefaultResourceLoader({ cwd, agentDir, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
-    extensionFactories: [(pi: ExtensionAPI) => taskScheduler(wrap(pi)), ...extensions] } as never);
+    additionalExtensionPaths: [...packages], extensionFactories: [(pi: ExtensionAPI) => taskScheduler(wrap(pi)), ...extensions] } as never);
   await resourceLoader.reload();
   const modelRuntime = await ModelRuntime.create({ authPath: join(agentDir, "auth.json"), modelsPath: join(agentDir, "models.json") });
   modelRuntime.registerNativeProvider(faux.provider);

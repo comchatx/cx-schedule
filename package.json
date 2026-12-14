@@ -49,13 +49,13 @@
       }
     },
     "board": {
-      "tab": "后台任务",
+      "tab": "background-tasks",
       "page": "page/tasks.html",
       "name": {
         "zh": "后台任务",
         "en": "Background tasks"
       },
-      "commands": ["cron", "bg", "cx-background"]
+      "commands": ["cron", "bg", "cx-background", "cx-schedule"]
     },
     "notices": {
       "cx-schedule.run": {
@@ -95,13 +95,16 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "rig": "node test/rig/serve.ts 9612"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*"
   },
   "devDependencies": {
     "@amaster.ai/pi-task-scheduler": "0.1.45",
+    "@comchatx/cx-background": "0.2.0",
+    "@comchatx/cx-board": "0.7.2",
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@types/node": "26.2.0",
     "happy-dom": "21.0.4",
