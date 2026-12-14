@@ -44,9 +44,11 @@ const bridge = (enabled: boolean, refuse: boolean) => `<script>
 
 let server: Server;
 let address = "";
-/** The board's kit, which every page is handed and which gives ▶ and × their size. */
+/** The theme's values and the board's kit, which every page is handed: ▶ and × take their size from them (`--space-7`). */
 const KIT = join(import.meta.dirname, "..", "node_modules", "@comchatx", "cx-board", "kit");
-const kit = `<style>${readFileSync(join(KIT, "kit.css"), "utf8")}</style><script>${readFileSync(join(KIT, "kit.js"), "utf8")}</script>`;
+const THEME = JSON.parse(readFileSync(join(import.meta.dirname, "rig", "theme.json"), "utf8")) as Record<"light", Record<string, string>>;
+const kit = `<style>:root { ${Object.entries(THEME.light).map(([name, value]) => `${name}: ${value};`).join(" ")} }</style>`
+  + `<style>${readFileSync(join(KIT, "kit.css"), "utf8")}</style><script>${readFileSync(join(KIT, "kit.js"), "utf8")}</script>`;
 beforeAll(async () => {
   const html = readFileSync(new URL("../page/tasks.html", import.meta.url), "utf8");
   server = createServer((request, response) => {
