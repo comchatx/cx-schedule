@@ -211,6 +211,25 @@ export function cardText(card: Card): string {
   return `---\n${facts.map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n`;
 }
 
+/**
+ * A card's file read back: the task it names and who runs it, as `cardText` wrote them; none for a file that is not a task's card. cx
+ * Helpers reads its helpers' tasks through this, and draws each row with `page/task-row.js`.
+ */
+export function readCard(file: string, body: string): Pick<Card, "file" | "id" | "name" | "runner" | "owner"> | undefined {
+  const head = /^---\r?\n([\s\S]*?)\r?\n---/.exec(body)?.[1];
+  if (head === undefined || !file.startsWith(PREFIX) || !file.endsWith(".md")) return undefined;
+  const facts = new Map<string, unknown>();
+  for (const line of head.split(/\r?\n/)) {
+    const at = line.indexOf(": ");
+    if (at <= 0) continue;
+    try { facts.set(line.slice(0, at), JSON.parse(line.slice(at + 2)) as unknown); } catch { continue; }
+  }
+  const id = facts.get("id");
+  if (facts.get("kind") !== "task" || facts.get("type") !== "schedule" || typeof id !== "string" || file !== `${PREFIX}${id}.md`) return undefined;
+  const name = facts.get("name"), runner = facts.get("runner"), owner = facts.get("owner");
+  return { file, id, name: typeof name === "string" ? name : "", runner: typeof runner === "string" && runner !== "" ? runner : CX, ...(typeof owner === "string" ? { owner } : {}) };
+}
+
 /** A conversation's tasks as its file holds them; none where the file is missing or does not read as the scheduler writes it. */
 export function readTasks(file: string): readonly Stored[] {
   try {

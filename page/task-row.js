@@ -1,0 +1,370 @@
+/*
+ * One scheduled task's row, as the 后台任务 page draws it: its card read, its name, how often, its last and next run, ▶, the switch, ×
+ * after a question, and its runs under it at a press on its name. This file is the one copy: the package's own page and cx Helpers' card
+ * (`@comchatx/cx-subagents`, each helper's 定时任务) take it in whole at the region marked `task-row.js` (`scripts/fill-task-row.mjs`), and
+ * each repository's tests hold the region to this file. It defines `window.cxTaskRow(host)`; the page that calls it holds the state and
+ * the presses, and hands them in.
+ *
+ * `host`: `h(tag, attrs, ...children)` and `icon(...paths)`, the page's own builders; `zh()`; `state`, the page's sets and maps by a card's
+ * file (`asking`, `open`, `every`, `calling`, `settling`); `keyed()`, whether the board lets the page call a command; `press(one, press)`,
+ * the page's press, answering true once done; `draw()`; `focusOn(one, selector)`; `say(words)`; `page`, the element the rows stand in;
+ * `context()`, the board's context; `fit`: "page" for the 后台任务 page's row, "card" for a helper's card (the facts across the row under
+ * the name and its keys, the name in two lines, designer correction 8).
+ */
+(() => {
+  "use strict";
+  const CSS = `
+  .tk-row { flex-wrap: wrap; align-items: flex-start; }
+  .tk-row[data-state="running"] { border-color: var(--live-edge); }
+  .tk-row[data-state="failed"] { border-color: var(--bad-line); }
+  .tk-row > .bp-words { gap: var(--space-1); min-width: 0; }
+  .tk-name { margin: 0; padding-top: var(--space-1); display: flex; min-width: 0; overflow-wrap: normal; }
+  .tk-name > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tk-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-5); margin: 0; font-variant-numeric: tabular-nums; }
+  .tk-facts > .tk-end { margin-inline-start: auto; }
+  .tk-fact { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+  .tk-fact[data-step="todo"], .tk-fact[data-step="now"], .tk-age[data-since], .tk-row[data-fit="card"] .tk-fact[data-step="queued"] { color: var(--ink); }
+  .tk-every { white-space: nowrap; }
+  .tk-every > code { font-size: var(--size-caption); }
+  .tk-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--size-small); height: var(--size-small); }
+  .tk-mark > svg { display: block; width: var(--size-small); height: var(--size-small); }
+  .tk-mark[data-step="done"] { color: var(--quiet); }
+  .tk-mark[data-step="failed"] { color: var(--bad); }
+  .tk-mark[data-step="todo"], .tk-mark[data-step="stopped"], .tk-mark[data-step="queued"] { color: var(--edge); }
+  .tk-keys { flex: none; display: flex; align-items: center; gap: var(--space-1); margin-inline-end: calc(var(--space-2) * -1); }
+  .tk-slot { flex: none; width: var(--space-7); height: var(--space-7); }
+  .tk-row :is(button):focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
+  .tk-switch { flex: none; display: inline-flex; align-items: center; min-height: var(--space-7); padding: 0 var(--space-2); border: none; background: none; cursor: pointer; }
+  .tk-switch > i { position: relative; display: block; width: 2rem; height: 1.15rem; border: 1px solid var(--edge); border-radius: var(--radius-round); background: var(--wash); }
+  .tk-switch > i::after { content: ""; position: absolute; top: 1px; left: 1px; width: calc(1.15rem - 4px); height: calc(1.15rem - 4px); border-radius: var(--radius-round); background: var(--quiet); }
+  .tk-switch[aria-checked="true"] > i { border-color: var(--act); background: var(--act); }
+  .tk-switch[aria-checked="true"] > i::after { left: calc(100% - 1.15rem + 3px); background: var(--act-ink); }
+  .tk-switch:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; border-radius: var(--radius-round); }
+  .tk-switch:hover:not(:disabled) { background: none; }
+  .tk-switch:disabled { cursor: default; }
+  .tk-switch:disabled > i { opacity: 0.45; }
+  .tk-person { flex: none; display: inline-grid; place-items: center; width: calc(var(--size-small) + var(--space-3)); height: calc(var(--size-small) + var(--space-3)); margin-inline: var(--space-2); border-radius: var(--radius-round); background: var(--ink); color: var(--raised); font-size: var(--size-caption); font-weight: var(--weight-strong); line-height: 1; }
+  .tk-org { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--radius-small); background: currentColor; font-size: var(--size-caption); font-weight: var(--weight-strong); line-height: 1; }
+  .tk-org > span { color: var(--raised); }
+  .tk-row > .hc-ask { flex: 1 0 100%; }
+  .tk-name.tk-named { overflow: visible; padding-top: 0; }
+  .tk-open { display: block; width: calc(100% + 2 * var(--space-2)); margin: 0 calc(var(--space-2) * -1); padding: var(--space-1) var(--space-2); border: none; border-radius: var(--radius); background: none; color: inherit; font: inherit; text-align: start; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+  .tk-open:hover { background: var(--float-hover); }
+  .tk-runs { flex: 1 0 100%; display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; list-style: none; color: var(--quiet); font-size: var(--size-small); line-height: var(--leading-small); font-variant-numeric: tabular-nums; }
+  .tk-runs > li { display: flex; align-items: center; gap: var(--space-2); }
+  .tk-runs > li:focus { outline: none; }
+  .tk-runs > .tk-more { margin-top: var(--space-1); }
+  /* On a helper's card (designer correction 8, after Home Assistant's automations list): the name and its keys on the first line, the
+     name in two lines before it is cut; the facts across the whole row under them, breaking between two facts only, every line from the
+     name's edge, the next run at the line's end where it fits; the question and the runs after. */
+  .tk-row[data-fit="card"] > .tk-facts { order: 1; flex: 1 0 100%; justify-content: space-between; margin-top: calc(var(--space-1) - var(--space-4)); }
+  .tk-row[data-fit="card"] > .hc-ask, .tk-row[data-fit="card"] > .tk-runs { order: 2; }
+  .tk-row[data-fit="card"] > .tk-facts > .tk-end { margin-inline-start: 0; }
+  .tk-was { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-5); min-width: 0; }
+  .tk-pair { display: inline-flex; align-items: center; gap: var(--space-5); white-space: nowrap; }
+  .tk-row[data-fit="card"] .tk-open { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  `;
+
+  /**
+   * The row's lines, by language, as the signed 后台任务 page has them. A schedule's words are Claude's for its list (Once with 飞书's 不重复
+   * for its Chinese, 明天); a time is main's row time (days.ts `rowTime`); a span and a key are the signed helper card's; a press that did
+   * not go through says main's own line (`pl.toastNotDone`). A delete's words and a task's runs are the signed sheet's, after Claude's for
+   * its scheduled tasks; 「排队中」 the signed word for a run waiting in its helper's line (「tk——签」 12-12; 「re——签」 12-14).
+   */
+  const WORDS = {
+    zh: {
+      seconds: (n) => `${n} 秒`, minutes: (n) => `${n} 分钟`, hoursMinutes: (hr, m) => `${hr} 小时 ${m} 分钟`,
+      hourly: "每小时", daily: (t) => `每天 ${t}`, weekly: (day, t) => `每${day} ${t}`, weekdays: (t) => `工作日 ${t}`, everyHours: (n) => `每 ${n} 小时`, once: "不重复",
+      dayNames: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
+      step: { todo: "下次运行", now: "正在运行", done: "已完成", failed: "失败", stopped: "已停止" },
+      ran: (t) => `已运行 ${t}`,
+      named: (words, name) => `${words}“${name}”`,
+      move: "移到组织看板", moved: "已移到组织看板",
+      // A Chinese name joined without spaces, any other with one each side, as main writes a name into a line.
+      madeBy: (name) => (/^[一-鿿]/.test(name) ? `由${name}创建` : `由 ${name} 创建`),
+      run: "立即运行", del: "删除", cancel: "取消",
+      delAsk: (name) => `删除“${name}”？其运行记录会一并删除。此操作无法撤销。`, deleted: "已删除定时任务",
+      runs: "运行记录", noRuns: "暂无运行记录", more: "显示更多",
+      did: { success: "已完成", error: "失败", running: "正在运行", paused: "已暂停", resumed: "已恢复", queued: "排队中" }, didAt: (how, when) => `${when} ${how}`,
+      yesterday: "昨天", tomorrow: "明天",
+      notDone: "没有成功，请重试。",
+    },
+    en: {
+      seconds: (n) => `${n} sec`, minutes: (n) => `${n} min`, hoursMinutes: (hr, m) => `${hr} hr ${m} min`,
+      hourly: "Hourly", daily: (t) => `Daily at ${t}`, weekly: (day, t) => `Every ${day} at ${t}`, weekdays: (t) => `Weekdays at ${t}`, everyHours: (n) => `Every ${n} hours`, once: "Once",
+      dayNames: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+      step: { todo: "Next run", now: "Running now", done: "Done", failed: "Failed", stopped: "Stopped" },
+      ran: (t) => `Running for ${t}`,
+      named: (words, name) => `${words} “${name}”`,
+      move: "Move to organisation board", moved: "Moved to organisation board", madeBy: (name) => `Created by ${name}`,
+      run: "Run now", del: "Delete", cancel: "Cancel",
+      delAsk: (name) => `Delete “${name}”? Its past runs will be deleted. This can't be undone.`, deleted: "Scheduled task deleted",
+      runs: "Runs", noRuns: "No runs yet", more: "Show more",
+      did: { success: "Done", error: "Failed", running: "Running now", paused: "Paused", resumed: "Resumed", queued: "Queued" }, didAt: (how, when) => `${how} · ${when}`,
+      yesterday: "Yesterday", tomorrow: "Tomorrow",
+      notDone: "That did not go through. Try again.",
+    },
+  };
+
+  const NS = "http://www.w3.org/2000/svg";
+  /** A card's front matter: one fact a line, as JSON where it reads as JSON. */
+  function factsOf(raw) {
+    const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(raw);
+    if (match === null) return undefined;
+    const facts = {};
+    for (const line of match[1].split(/\r?\n/)) {
+      const at = line.indexOf(": ");
+      if (at <= 0) continue;
+      try { facts[line.slice(0, at)] = JSON.parse(line.slice(at + 2)); } catch { facts[line.slice(0, at)] = line.slice(at + 2); }
+    }
+    return facts;
+  }
+  const time = (value) => { const at = Date.parse(value); return Number.isFinite(at) ? at : undefined; };
+  /**
+   * A task's card (`schedule-<id>.md`, `kind "task"`, `type "schedule"`), read; none for any other. A task run in a named helper is drawn
+   * from its helper's runs alone: the one at work, else the last it ended, else none; a pause is neither an end nor a failure, so no last
+   * result. A run waiting in its busy helper's line is queued since it joined: the newest of its runs, and its last, until the helper takes
+   * it. `runner` is the helper that runs it, none where cx does.
+   */
+  function readTask(file, raw, facts = factsOf(raw)) {
+    if (facts === undefined || facts.kind !== "task" || facts.type !== "schedule") return undefined;
+    const runs = (Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at) })).filter((one) => one.at !== undefined);
+    const helped = typeof facts.runner === "string" && facts.runner !== "cx";
+    const since = helped && facts.helper && typeof facts.helper === "object" && facts.helper.state === "waiting" ? time(facts.helper.since) : undefined;
+    if (since !== undefined && runs.at(-1)?.at === since) runs.splice(-1, 1, { status: "queued", at: since });
+    const newest = runs.at(-1);
+    const last = helped
+      ? newest === undefined || newest.status === "paused" ? undefined : { status: ["running", "success", "queued"].includes(newest.status) ? newest.status : "error", at: newest.at }
+      : facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at) } : undefined;
+    // A key acts on the task its file names: the card's own id must agree with the name, or the row has no keys.
+    const named = /^schedule-([A-Za-z0-9_-]{1,80})\.md$/.exec(file)?.[1];
+    return ({ file, type: "schedule", id: named, agrees: named !== undefined && facts.id === named,
+      name: typeof facts.name === "string" ? facts.name : "", schedule: facts.schedule && typeof facts.schedule === "object" ? facts.schedule : {},
+      enabled: facts.enabled !== false, next: time(facts.next), last: last?.at === undefined ? undefined : last,
+      runs,
+      runner: helped && facts.runner !== "" ? facts.runner : undefined,
+      owner: typeof facts.owner === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(facts.owner) ? facts.owner : undefined });
+  }
+  /** A row as its key draws it pressed, while the scheduler's command is out; a run pressed while its helper works waits in its line. */
+  function pressedAs(one, press, busy = false) {
+    if (press === "off") return { ...one, enabled: false, next: undefined };
+    if (press === "on") return { ...one, enabled: true };
+    if (press === "run") return { ...one, last: { status: busy ? "queued" : "running", at: Date.now() } };
+    return one;
+  }
+  /** How a task stands: its prompt being handed to cx; its run queued in its helper's line; off; its last run failed; else waiting. */
+  function standing(one) {
+    if (one.last?.status === "running") return "running";
+    if (one.last?.status === "queued") return "queued";
+    if (!one.enabled) return "off";
+    return one.last?.status === "error" ? "failed" : "waiting";
+  }
+  /** The tasks by their next run, the ones off after them. */
+  const off = (one) => (standing(one) === "off" ? 1 : 0);
+  const sorted = (all) => [...all].sort((a, b) => off(a) - off(b) || (a.next ?? Infinity) - (b.next ?? Infinity) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.file < b.file ? -1 : 1));
+
+  /** The page's own style, once a document. */
+  function styled(doc) {
+    if (doc.getElementById("cx-task-row-style") !== null) return;
+    const style = doc.createElement("style");
+    style.id = "cx-task-row-style";
+    style.textContent = CSS;
+    doc.head.append(style);
+  }
+
+  window.cxTaskRow = (host) => {
+    const { h, icon, zh, state } = host;
+    const fit = host.fit === "card" ? "card" : "page";
+    /** A key's name: on a helper's card each carries `tk-`, so none is taken for a key of the card's own of the same name. */
+    const a = (act) => `${host.prefix ?? ""}${act}`;
+    styled(document);
+    const w = () => (zh() ? WORDS.zh : WORDS.en);
+
+    // ---- Time, in the build's own words (main's days.ts `rowTime`, and the helper card's spans) ----
+    const span = (seconds) => seconds < 60 ? w().seconds(Math.max(1, Math.floor(seconds))) : seconds < 3600 ? w().minutes(Math.floor(seconds / 60)) : w().hoursMinutes(Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60));
+    const two = (n) => String(n).padStart(2, "0");
+    const clock = (ms) => { const at = new Date(ms); return `${two(at.getHours())}:${two(at.getMinutes())}`; };
+    const dayKey = (ms) => { const at = new Date(ms); return `${at.getFullYear()}-${at.getMonth()}-${at.getDate()}`; };
+    const shifted = (days) => { const at = new Date(Date.now()); at.setDate(at.getDate() + days); return dayKey(at.getTime()); };
+    function dayName(ms) {
+      if (dayKey(ms) === shifted(-1)) return w().yesterday;
+      if (dayKey(ms) === shifted(1)) return w().tomorrow;
+      const at = new Date(ms);
+      const sameYear = at.getFullYear() === new Date(Date.now()).getFullYear();
+      if (zh()) return `${sameYear ? "" : `${at.getFullYear()}年`}${at.getMonth() + 1}月${at.getDate()}日 ${new Intl.DateTimeFormat("zh-CN", { weekday: "short" }).format(at)}`;
+      return new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) }).format(at);
+    }
+    /** A time as a row's time says it: the clock alone for today's, the day before it for any other (tomorrow's as Claude's 明天). */
+    const rowTime = (ms) => (dayKey(ms) === dayKey(Date.now()) ? clock(ms) : `${dayName(ms)}${zh() ? " " : ", "}${clock(ms)}`);
+    /** A schedule as it is stored, in Claude's words for its list where they fit; any other expression as stored, in the face for code. */
+    function everyWords(schedule) {
+      const expr = String(schedule?.expr ?? "").trim();
+      if (schedule?.type === "interval") {
+        const hours = /^(\d+)h$/.exec(expr);
+        if (hours !== null && Number(hours[1]) > 0) return Number(hours[1]) === 1 ? w().hourly : w().everyHours(Number(hours[1]));
+        return h("code", { dir: "ltr" }, expr);
+      }
+      if (schedule?.type === "once") return w().once;
+      if (schedule?.type !== "cron") return h("code", { dir: "ltr" }, expr);
+      const parts = expr.split(/\s+/);
+      const [minute, hour, dom, month, dow] = parts;
+      const at = () => `${two(Number(hour))}:${two(Number(minute))}`;
+      const minuteOk = /^\d+$/.test(minute ?? "") && Number(minute) < 60;
+      const hourOk = /^\d+$/.test(hour ?? "") && Number(hour) < 24;
+      if (parts.length === 5 && minuteOk && hour === "*" && dom === "*" && month === "*" && dow === "*") return w().hourly;
+      if (parts.length === 5 && minuteOk && hourOk && dom === "*" && month === "*") {
+        if (dow === "*") return w().daily(at());
+        if (dow === "1-5") return w().weekdays(at());
+        if (/^[0-7]$/.test(dow ?? "")) return w().weekly(w().dayNames[Number(dow) % 7], at());
+      }
+      return h("code", { dir: "ltr" }, expr);
+    }
+
+    // ---- Marks and facts ----
+    const ring = () => h("span", { class: "hc-spin", "aria-hidden": "true" });
+    /** The helper card's step marks, and a cross in a filled round for a failure. */
+    const draft = (markup) => { const svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("aria-hidden", "true"); svg.innerHTML = markup; return svg; };
+    function stepMark(step) {
+      if (step === "now") return ring();
+      if (step === "done") return draft('<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.8 8.3l2.2 2.2 4.2-4.6" fill="none" stroke="var(--raised)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>');
+      if (step === "failed") return draft('<circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" fill="none" stroke="var(--raised)" stroke-width="1.6" stroke-linecap="round"/>');
+      if (step === "stopped") return draft('<circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.2 8h5.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>');
+      return draft('<circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2.4 2.2"/>');
+    }
+    /** One fact: a mark, then its time; its words for a screen reader after the time. */
+    const fact = (step, at, end) => h("span", { class: `tk-fact${end ? " tk-end" : ""}`, "data-step": step },
+      h("span", { class: "tk-mark", "data-step": step }, stepMark(step)),
+      at !== undefined && h("span", { dir: "auto" }, rowTime(at)),
+      h("span", { class: "unseen" }, zh() ? `（${w().step[step]}）` : ` (${w().step[step]})`));
+    /** A run waiting in its helper's line: the dashed ring, then 「{time} 排队中」 / "Queued · {time}". */
+    const queued = (at) => h("span", { class: "tk-fact", "data-step": "queued" },
+      h("span", { class: "tk-mark", "data-step": "queued" }, stepMark("queued")), h("span", { dir: "auto" }, w().didAt(w().did.queued, rowTime(at))));
+    /** How long: ticking on its own while under way, else from its start to its end; at the line's end where `end` says. */
+    const age = (from, to, end) => {
+      const t = span(Math.max(0, Math.floor(((to ?? Date.now()) - from) / 1000)));
+      return h("span", { class: `tk-age${end ? " tk-end" : ""}`, ...(to === undefined ? { "data-since": String(from), "aria-label": w().ran(t) } : {}) }, t);
+    };
+    /** Every time under way, ticked on its own, the row left as it is. */
+    const tick = (within) => {
+      for (const at of within.querySelectorAll(".tk-age[data-since]")) {
+        const t = span(Math.max(0, Math.floor((Date.now() - Number(at.dataset.since)) / 1000)));
+        if (at.textContent !== t) { at.textContent = t; at.setAttribute("aria-label", w().ran(t)); }
+      }
+    };
+
+    function facts(one) {
+      const status = one.last?.status;
+      const every = h("span", { class: "tk-every" }, everyWords(one.schedule));
+      // Off, a task has no next run (the scheduler drops it): the switch says so, and nothing is drawn in its place.
+      const later = one.enabled && one.next !== undefined ? fact("todo", one.next, true) : null;
+      if (fit === "card") {
+        // How often and the last run as one part, the next run as the other: a narrow line breaks between facts only; a run under way and
+        // its age stay together.
+        const last = one.last === undefined ? null : status === "running" ? h("span", { class: "tk-pair" }, fact("now", one.last.at), age(one.last.at))
+          : status === "queued" ? queued(one.last.at) : fact(status === "error" ? "failed" : "done", one.last.at);
+        return h("p", { class: "bp-line tk-facts" }, h("span", { class: "tk-was" }, every, last), later);
+      }
+      const last = one.last === undefined ? null : status === "running" ? [fact("now", one.last.at), age(one.last.at)]
+        : status === "queued" ? queued(one.last.at) : fact(status === "error" ? "failed" : "done", one.last.at);
+      return h("p", { class: "bp-line tk-facts" }, every, last, later);
+    }
+
+    // ---- A task's runs, under its row ----
+    const STEP = { success: "done", error: "failed", running: "now", queued: "queued" };
+    /** What the scheduler keeps of a task, the newest first: five, then all of them (at most 25) at a press, as Claude's history shows more. */
+    function runsOf(one) {
+      const all = [...one.runs].reverse();
+      const cut = all.length > 5 && !state.every.has(one.file);
+      const shown = cut ? all.slice(0, 5) : all;
+      // A pause and a resume are not runs: their mark's place is left empty, their words in line with the runs'.
+      const entry = (r, n) => h("li", { "data-run": String(n), tabindex: "-1" },
+        h("span", { class: "tk-mark", "data-step": STEP[r.status] ?? "todo", "aria-hidden": "true" }, STEP[r.status] === undefined ? null : stepMark(STEP[r.status])),
+        h("span", { dir: "auto" }, w().didAt(w().did[r.status] ?? r.status, rowTime(r.at))));
+      return h("ul", { class: "tk-runs", id: `${one.file}-runs`, "aria-label": w().runs },
+        all.length === 0 ? h("li", {}, w().noRuns) : shown.map(entry),
+        cut && h("li", { class: "tk-more" }, h("button", { type: "button", "data-act": a("more"), onclick: () => {
+          state.every.add(one.file); host.draw(); document.getElementById(`${one.file}-runs`)?.querySelector('[data-run="5"]')?.focus({ preventScroll: true });
+        } }, w().more)));
+    }
+
+    /** A key whose command is out, or whose card is waited on, shows the ring in place of its mark and takes no second press. */
+    const waits = (one, ...presses) => presses.includes(state.calling.get(one.file)) || presses.includes(state.settling?.get(one.file)?.press);
+    const busyWith = (one) => state.calling.has(one.file) || state.settling?.has(one.file) === true;
+    /** Answered, a row that left hands the keyboard on as main's board does when a card leaves: the row after it as they stood, else the one before; there `act`, else its first key; with none left, the empty line. */
+    const handOn = (place, act) => {
+      if (document.activeElement !== document.body && document.activeElement !== null) return;
+      const left = [...host.page.querySelectorAll(".tk-row")];
+      const next = left[Math.min(place, left.length - 1)];
+      (next?.querySelector(`[data-act="${a(act)}"]`) ?? next?.querySelector(".tk-keys [data-act]") ?? next?.querySelector("[data-act]") ?? host.page.querySelector(".board-empty"))?.focus({ preventScroll: true });
+    };
+
+    /** The switch turns on Space as on Enter, the keyboard left on it as the row is drawn again. */
+    const turn = (one) => { host.press(one, one.enabled ? "off" : "on"); host.focusOn(one, `[data-act="${a("switch")}"]`); };
+    function row(one) {
+      const standsAs = standing(one);
+      const context = host.context?.() ?? {};
+      const onOrg = context.board === "organization";
+      // ▶ stands only on a task that is on and neither at work nor waiting in its helper's line.
+      const runs = one.enabled && standsAs !== "running" && standsAs !== "queued";
+      // On the organisation's board a task carries its maker's mark: whose conversation runs it, whose use it counts as.
+      const maker = !onOrg || one.owner === undefined ? undefined : context.people?.find?.((each) => each.person === one.owner);
+      // A maker with no display name is named by the letter the mark shows.
+      const named = typeof maker?.name === "string" && maker.name.trim() !== "" ? maker.name : maker?.letter;
+      const made = maker !== undefined && h("span", { class: "tk-person", role: "img", "aria-label": w().madeBy(named), title: w().madeBy(named) }, maker.letter);
+      // On one's own board, where the board says the person is a member of an organisation, the move key: the organisation's mark.
+      const org = host.movable === true && context.board === "own" ? context.organization : undefined;
+      const move = typeof org?.letter === "string" && org.letter !== "" && h("button", { type: "button", class: "hc-mark", "data-act": a("move"), "aria-label": w().named(w().move, one.name), title: w().move, "aria-disabled": waits(one, "move") && "true",
+        onclick: () => {
+          const place = [...host.page.querySelectorAll(".tk-row")].findIndex((each) => each.id === one.file);
+          host.press(one, "move").then((done) => {
+            if (!done) return;
+            state.open.delete(one.file); state.every.delete(one.file);
+            host.say(w().moved);
+            handOn(place, "move");
+          });
+        } }, waits(one, "move") ? ring() : h("span", { class: "tk-org", "aria-hidden": "true" }, h("span", {}, org.letter)));
+      const keys = !host.keyed() || !one.agrees ? (made ? [made] : []) : [made, move,
+        runs ? h("button", { type: "button", class: "hc-mark", "data-act": a("run"), "aria-label": w().named(w().run, one.name), title: w().run,
+          onclick: () => { host.press(one, "run"); host.focusOn(one, `[data-act="${a("switch")}"]`); host.say(w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
+        h("button", { type: "button", class: "tk-switch", role: "switch", "data-act": a("switch"), "aria-checked": String(one.enabled), "aria-label": one.name,
+          onclick: () => turn(one),
+          onkeydown: (event) => { if (event.key === " ") { event.preventDefault(); if (!event.repeat) turn(one); } },
+          onkeyup: (event) => { if (event.key === " ") event.preventDefault(); } }, h("i", { "aria-hidden": "true" })),
+        // Delete: the question first, across the row.
+        h("button", { type: "button", class: "hc-mark", "data-act": a("delete"), "aria-label": w().named(w().del, one.name), title: w().del, "aria-disabled": waits(one, "delete") && "true",
+          onclick: () => { if (busyWith(one)) return; state.asking.add(one.file); host.draw(); host.focusOn(one, `[data-act="${a("keep")}"]`); } }, waits(one, "delete") ? ring() : icon("M6.5 6.5l11 11", "M17.5 6.5l-11 11")),
+      ];
+      const keep = () => { state.asking.delete(one.file); host.draw(); host.focusOn(one, `[data-act="${a("delete")}"]`); };
+      const ask = host.keyed() && one.agrees && state.asking.has(one.file) && h("div", { class: "hc-ask", role: "group", "aria-label": w().delAsk(one.name),
+        onkeydown: (event) => { if (event.key === "Escape") { event.preventDefault(); keep(); } } },
+        h("p", { dir: "auto" }, w().delAsk(one.name)), h("div", {},
+          h("button", { type: "button", "data-act": a("keep"), onclick: keep }, w().cancel),
+          h("button", { type: "button", "data-act": a("delete-yes"), onclick: () => {
+            // The row stays, its × under the keyboard, while pi has the call. Answered, the row leaves and the keyboard is handed on.
+            // Refused, the row stays and the page says so.
+            const place = [...host.page.querySelectorAll(".tk-row")].findIndex((each) => each.id === one.file);
+            state.asking.delete(one.file);
+            host.draw();
+            host.focusOn(one, `[data-act="${a("delete")}"]`);
+            host.press(one, "delete").then((done) => {
+              if (!done) return;
+              state.open.delete(one.file); state.every.delete(one.file);
+              host.say(w().deleted);
+              handOn(place, "delete");
+            });
+          } }, w().del)));
+      const shows = state.open.has(one.file);
+      const name = h("h3", { class: "bp-name tk-name tk-named", id: `${one.file}-name`, dir: "auto" },
+        h("button", { type: "button", class: "tk-open", "data-act": a("runs"), "aria-expanded": String(shows), "aria-controls": `${one.file}-runs`,
+          onclick: () => { if (shows) { state.open.delete(one.file); state.every.delete(one.file); } else state.open.add(one.file); host.draw(); host.focusOn(one, `[data-act="${a("runs")}"]`); } },
+          h("span", { title: one.name }, one.name)));
+      const attrs = { class: "bp-row tk-row", id: one.file, "data-state": standsAs, "data-fit": fit, "aria-labelledby": `${one.file}-name` };
+      // On a card the facts follow the name for a reader and stand under the name and its keys across the row.
+      return fit === "card"
+        ? h("li", attrs, h("div", { class: "bp-words" }, name), facts(one), h("div", { class: "tk-keys" }, keys), ask, shows && runsOf(one))
+        : h("li", attrs, h("div", { class: "bp-words" }, name, facts(one)), h("div", { class: "tk-keys" }, keys), ask, shows && runsOf(one));
+    }
+
+    return { words: w, readTask, factsOf, pressedAs, standing, sorted, span, rowTime, everyWords, ring, stepMark, fact, age, tick, waits, busyWith, handOn, row };
+  };
+})();

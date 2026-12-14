@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { boardCards, cardOf, cardText, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, helperRun, endedRun, readHelped, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
+import { boardCards, cardOf, cardText, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, readCard, helperRun, endedRun, readHelped, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
 import { scratch } from "./pi.js";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -320,4 +320,13 @@ it("a move the organisation's board does not take is refused, and the task stays
   writeFileSync(organisation.moved, JSON.stringify([ID]));
   expect(() => mirror(box.own, box.person, organisation)).toThrow();
   expect(Object.keys(box.cards())).toEqual([CARD]);
+});
+
+it("a card read back names its task and who runs it, as cx Helpers reads its helpers' tasks; any other file reads as none", () => {
+  const named = cardOf(task({ prompt: "helper: buy-box\nCheck the offer." }))!;
+  expect(readCard(named.file, cardText(named))).toEqual({ file: named.file, id: named.id, name: named.name, runner: "buy-box" });
+  expect(readCard(named.file, cardText({ ...named, owner: "p1" }))?.owner).toBe("p1");
+  expect(readCard("schedule-other.md", cardText(named))).toBeUndefined();
+  expect(readCard(named.file, "no front matter")).toBeUndefined();
+  expect(readCard("command-1-bg1-2.md", '---\nkind: "command"\n---\n')).toBeUndefined();
 });
