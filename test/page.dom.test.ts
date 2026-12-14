@@ -315,7 +315,7 @@ it("the switch calls /cron disable and enable, by a press and by Space, the keyb
   expect(p.written).toEqual([]);
 });
 
-it("a row drawn pressed takes no second press until pi answers its call and the package its sync; another row's keys stay free", async () => {
+it("a row sends each press and its sync at the press, another of its presses out or not, drawn as the last pressed; another row's keys stay free", async () => {
   const p = page([card("one"), card("two")]);
   await settle();
   const out = held(p);
@@ -324,22 +324,13 @@ it("a row drawn pressed takes no second press until pi answers its call and the 
   expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
   p.key("one", "switch")!.click();
   await settle();
-  expect(p.called).toEqual(["cron disable one"]);
+  expect([p.called, p.synced, p.key("one", "switch")!.getAttribute("aria-checked")]).toEqual([["cron disable one", "cron enable one"], ["sync", "sync"], "true"]);
   p.key("two", "run")!.click();
   await settle();
-  expect(p.called).toEqual(["cron disable one", "cron run two"]);
-  const sync = (() => { let done!: (value: string) => void; p.sync.next = () => new Promise((resolve) => { done = resolve; }); return () => done("handled"); })();
+  expect(p.called).toEqual(["cron disable one", "cron enable one", "cron run two"]);
   out[0]!.resolve("handled");
   await settle();
-  p.key("one", "switch")!.click();
-  await settle();
-  expect(p.called).toEqual(["cron disable one", "cron run two"]);
-  sync();
-  await settle();
-  p.answer.next = () => Promise.resolve("handled");
-  p.key("one", "switch")!.click();
-  await settle();
-  expect(p.called).toEqual(["cron disable one", "cron run two", "cron disable one"]);
+  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("true");
 });
 
 it("says main's own line only where the call is refused, the row back as its card stands; a handled call says nothing", async () => {
@@ -376,7 +367,8 @@ it("on a board that cannot call a command the cards are drawn without keys and n
     expect(old.document.querySelector('.tk-keys [data-act]')).toBeNull();
     expect(old.row("one").querySelector(".hc-spin")).toBeNull();
     expect(await old.said()).toBe("没有成功，请重试。");
-    expect(old.synced).toEqual([]);
+    // The sync goes at the press with its command, before the board's answer is known.
+    expect(old.synced).toEqual(["sync"]);
   }
 });
 
@@ -667,7 +659,7 @@ it("answered, a press draws the row as its card now stands, with no word from th
   expect(p.row("one").querySelector(".tk-end")).toBeNull();
 });
 
-it("answered, a switched-off row is never drawn on while the read after the answer is out; a press then is drawn as asked and sent once the read lands", async () => {
+it("answered, a switched-off row is never drawn on while the read after the answer is out; a press then is drawn as asked and sent at once", async () => {
   const on = card("one", { name: "每分钟回复 OK", schedule: { type: "interval", expr: "1m" }, next: at(3, 10, 1) });
   const p = page([on]);
   await settle();
@@ -690,7 +682,7 @@ it("answered, a switched-off row is never drawn on while the read after the answ
   p.answer.next = () => Promise.resolve("handled");
   p.key("one", "switch")!.click();
   await settle();
-  expect([p.called, p.key("one", "switch")!.getAttribute("aria-checked")]).toEqual([["cron disable one"], "true"]);
+  expect([p.called, p.key("one", "switch")!.getAttribute("aria-checked")]).toEqual([["cron disable one", "cron enable one"], "true"]);
   release();
   await settle();
   expect(p.called).toEqual(["cron disable one", "cron enable one"]);
