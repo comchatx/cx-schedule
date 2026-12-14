@@ -22,6 +22,13 @@
   [data-theme="dark"] { --bad-line: #714F46; }
   .unseen { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   #page { max-width: 40rem; margin: 0 auto; }
+  /* Until the tab's first read answers: the shape of a row, breathing, as the product draws what is being read; still under reduced motion. */
+  .tk-sk { position: relative; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); font-size: var(--size-small); line-height: var(--leading-small); }
+  .tk-sk > i { display: block; height: 1em; border-radius: var(--radius-small); background: var(--line); animation: tk-breathe 1.6s linear infinite; }
+  .tk-sk > i:first-of-type { width: 60%; }
+  .tk-sk > i:last-of-type { width: 30%; }
+  @keyframes tk-breathe { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .tk-sk > i { animation: none; } }
 
   /* A list's heading: the kit's quiet heading, with the kind's mark before its name and how many after it. */
   .tk-head { display: flex; align-items: center; gap: var(--space-3); margin: 0; }
@@ -130,7 +137,7 @@
       delAsk: (name) => `删除“${name}”？其运行记录会一并删除。此操作无法撤销。`, deleted: "已删除定时任务",
       runs: "运行记录", noRuns: "暂无运行记录", more: "显示更多",
       did: { success: "已完成", error: "失败", running: "正在运行", paused: "已暂停", resumed: "已恢复", queued: "排队中" }, didAt: (how, when) => `${when} ${how}`,
-      page: "后台任务", empty: "后台任务会显示在这里。",
+      page: "后台任务", empty: "后台任务会显示在这里。", loading: "正在加载",
       yesterday: "昨天", tomorrow: "明天",
       notDone: "没有成功，请重试。",
     },
@@ -148,7 +155,7 @@
       delAsk: (name) => `Delete “${name}”? Its past runs will be deleted. This can't be undone.`, deleted: "Scheduled task deleted",
       runs: "Runs", noRuns: "No runs yet", more: "Show more",
       did: { success: "Done", error: "Failed", running: "Running now", paused: "Paused", resumed: "Resumed", queued: "Queued" }, didAt: (how, when) => `${how} · ${when}`,
-      page: "Background tasks", empty: "Background tasks appear here",
+      page: "Background tasks", empty: "Background tasks appear here", loading: "Loading",
       yesterday: "Yesterday", tomorrow: "Tomorrow",
       notDone: "That did not go through. Try again.",
     },
@@ -295,6 +302,8 @@
    * after it draws the row as it reads it, and never as the card read before the press.
    */
   const answered = new Map();
+  /** Whether a read of the tab has answered: until one has, the tab is drawn loading, never empty. */
+  let known = false;
   /** Whether the board lets the page call a command; one that cannot leaves the cards without keys. */
   let keyed = typeof board?.command === "function";
   const said = document.getElementById("said");
@@ -558,6 +567,7 @@
     const held = focused?.closest?.(".tk-row") ? { file: focused.closest(".tk-row").id, act: focused.dataset.act } : undefined;
     // A card with an owner is the organisation's: drawn on its board alone, never as one's own.
     const all = [...cards.values()].filter((one) => !gone.has(one.file) && (one.owner === undefined || onOrg())).map((one) => (calling.has(one.file) ? pressedAs(one, calling.get(one.file)) : one)).filter(Boolean);
+    if (!known) { page.replaceChildren(h("div", { class: "tk-sk", "aria-busy": "true" }, h("span", { class: "unseen", role: "status" }, w().loading), h("i"), h("i"))); return; }
     page.replaceChildren(...(all.length === 0 ? [h("p", { class: "board-empty", tabindex: "-1" }, w().empty)] : [list("schedule", schedules(all)), list("command", commands(all))].filter(Boolean)));
     if (held?.act) {
       const again = document.getElementById(held.file)?.querySelector(`[data-act="${held.act}"]`);
@@ -607,12 +617,14 @@
       wait.done(true);
     }
     settle(settles());
+    known = true;
     draw();
   }
   board.on("files", read);
   board.on("context", () => { root.lang = zh() ? "zh" : "en"; document.title = w().page; draw(); });
   root.lang = zh() ? "zh" : "en";
   document.title = w().page;
+  draw();
   read();
   // Each time under way ticks on its own, the row left as it is.
   setInterval(() => {

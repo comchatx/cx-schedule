@@ -1,10 +1,5 @@
 # Changelog
 
-## 0.9.1
-
-- A named task's run waiting in its busy helper's line reads 「{time} 排队中」 / "Queued · {time}" behind the dashed ring in 「上次」, and heads the expanded runs; the row has no ▶ until the helper takes it. It was drawn at work.
-- Under reduced motion the page's ring stands; it turned slower.
-
 ## 0.9.0
 
 - A task whose prompt's first line is `helper: <agent>` runs in that helper, the rest its task: the run goes to `@comchatx/cx-subagents` on the session's bus, with the task's id as its key, and no turn of cx's. A run that meets its helper busy waits in cx-subagents' line. Without cx-subagents it goes to cx as any run. The run's end wakes cx once, as any helper's does.
@@ -13,6 +8,9 @@
 - `comchatx.builds` names `@comchatx/cx-subagents` as optional.
 - DEVELOPING says what the seller meets: the scheduler's English notices, a run dropped while the chat is held, and a missed time not run later.
 - The tests run on pi 1.8.0.
+- A named task's run waiting in its busy helper's line reads 「{time} 排队中」 / "Queued · {time}" behind the dashed ring in 「上次」, and heads the expanded runs; the row has no ▶ until the helper takes it. It was drawn at work.
+- Under reduced motion the page's ring stands; it turned slower.
+- Until its first read of the tab answers, the page draws a row's shape, breathing, with 正在加载 / Loading for a screen reader, never the empty line 后台任务会显示在这里。.
 
 ## 0.8.2
 
