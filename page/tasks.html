@@ -483,7 +483,9 @@
       const context = host.context?.() ?? {};
       const onOrg = context.board === "organization";
       // ▶ stands only on a task that is on and neither at work nor waiting in its helper's line.
-      const runs = one.enabled && standsAs !== "running" && standsAs !== "queued";
+      // ▶ stands only on a task the scheduler holds on: while a switch press is out the row has none, as an off row has none, and it
+      // comes with the read after the on's answer. A run asked before the on is saved is read off by the scheduler and never runs.
+      const runs = one.enabled && standsAs !== "running" && standsAs !== "queued" && !waits(one, "on", "off");
       // On the organisation's board a task carries its maker's mark: whose conversation runs it, whose use it counts as.
       const maker = !onOrg || one.owner === undefined ? undefined : context.people?.find?.((each) => each.person === one.owner);
       // A maker with no display name is named by the letter the mark shows.
@@ -611,7 +613,7 @@
    */
   const calling = new Map();
   /**
-   * The rows whose press pi answered, each with the last read begun before the package said its cards were written: the first read begun
+   * The rows whose press pi answered, each with the last read begun before that answer: the first read begun
    * after it draws the row as it reads it, and never as the card read before the press.
    */
   const answered = new Map();
@@ -681,7 +683,7 @@
 
   /** The scheduler's own words for each key (`/cron run|enable|disable <id>`). */
   const VERBS = { run: "run", on: "enable", off: "disable", delete: "delete" };
-  /** The package's own command: `sync` writes the tab's cards as the scheduler's file stands, and answers once they do. */
+  /** The package's own command, whose `move` the move key calls. */
   const COMMAND = "cx-schedule";
   /** A press that did not go through, whatever the reason, says so once; `unavailable` also takes the keys away: no command to call. */
   const refused = (error) => { say(w().notDone); if (error?.message === "unavailable") keyed = false; };
@@ -691,16 +693,13 @@
    * pi of the person whose conversation holds the task: on the organisation's board its card's `owner`.
    */
   const commandOf = (one, press) => (press === "stop" ? ["bg", `kill ${one.job}`] : press === "remove" ? ["cx-background", `remove ${one.key}`] : press === "move" ? [COMMAND, `move ${one.id}`] : ["cron", `${VERBS[press]} ${one.id}`, ...(onOrg() && one.owner !== undefined ? [{ person: one.owner }] : [])]);
-  /** The package's sync, on the pi that wrote the row's card: on the organisation's board its owner's. */
-  const syncOf = (one) => [COMMAND, "sync", ...(onOrg() && one.owner !== undefined ? [{ person: one.owner }] : [])];
   /**
-   * A press: the scheduler's command, called once on the seller's pi, and after it the package's `/cx-schedule sync`, which writes the
-   * tab's cards as the scheduler's file stands; both at the press itself, since the board refuses a command a page makes later than a
-   * press, and pi runs them in the order they come. A row takes each press as it comes, another of its presses out or not, and is drawn
-   * with each press out over its card; then, refused or not, the tab is read and the row drawn as that read says, with the presses still
-   * out over it. The answer is the scheduler command's: a refused command is said; a sync refused or cut off is not, pi having taken the
-   * press. A command's row takes one press at a time and calls no sync: answered, it waits on its card (`settling`), and the answer is true
-   * once a read finds the card ended (■) or gone (×), false where SETTLE_MS passes first.
+   * A press: the scheduler's command, called once on the seller's pi at the press itself, since the board refuses a command a page makes
+   * later than a press; pi runs a row's commands in the order they come. A row takes each press as it comes, another of its presses out or
+   * not, and is drawn with each press out over its card; then, refused or not, the tab is read and the row drawn as that read says, with
+   * the presses still out over it. The cards follow the scheduler's file by the package's own watch of its folder, which the board's word
+   * that the files changed brings to the page. A refused command is said. A command's row takes one press at a time: answered, it waits
+   * on its card (`settling`), and the answer is true once a read finds the card ended (■) or gone (×), false where SETTLE_MS passes first.
    */
   async function pressOn(one, press) {
     const task = one.type !== "command";
@@ -708,10 +707,8 @@
     const mine = { press, done: false };
     calling.set(one.file, [...(calling.get(one.file) ?? []), mine]);
     draw();
-    const asked = board.command(...commandOf(one, press));
-    const synced = task ? board.command(...syncOf(one)).catch(() => undefined) : undefined;
     let granted = true;
-    try { await asked; } catch (error) { granted = false; refused(error); }
+    try { await board.command(...commandOf(one, press)); } catch (error) { granted = false; refused(error); }
     if (!task) {
       calling.delete(one.file);
       if (!granted) { draw(); return false; }
@@ -725,8 +722,6 @@
       return settled;
     }
     if (granted && (press === "delete" || press === "move")) gone.add(one.file);
-    // A sync refused or cut off leaves the cards to the package's own watch of the scheduler's folder, which the next read finds.
-    await synced;
     mine.done = true;
     answered.set(one.file, reads);
     // Answered once a read after the answer has drawn the row: a read the board's change started meanwhile is waited for, so the row's

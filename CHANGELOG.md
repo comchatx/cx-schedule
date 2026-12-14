@@ -2,7 +2,7 @@
 
 ## 0.10.3
 
-- Every press on a task's row sends its scheduler command and the sync at the press itself, another press of the same row out or not. The board refuses a command a page makes more than a few seconds after a press, so a press kept waiting behind a slow answer, or a sync sent after one, was never sent: an on pressed while an off was out was lost, and a ▶ pressed after them was drawn running and never asked. pi runs a row's commands in the order they come. The row is drawn with each press out over its card until the read after its answer. A task being deleted or moved takes no other press. The 帮手 card's rows, drawn by the same module, do the same.
+- Every press on a task's row sends its scheduler command at the press itself, another press of the same row out or not, and no press sends `/cx-schedule sync`: it read the scheduler's file before the command's save and could write the old side back; the cards follow the package's watch of the scheduler's folder. The board refuses a command a page makes more than a few seconds after a press, so a press kept waiting behind a slow answer, or a sync sent after one, was never sent: an on pressed while an off was out was lost, and a ▶ pressed after them was drawn running and never asked. pi runs a row's commands in the order they come. The row is drawn with each press out over its card until the read after its answer, and has no ▶ while a switch press is out: a run asked before the on is saved is skipped by the scheduler. A task being deleted or moved takes no other press. The 帮手 card's rows, drawn by the same module, do the same.
 
 ## 0.10.2
 

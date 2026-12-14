@@ -420,7 +420,9 @@
       const context = host.context?.() ?? {};
       const onOrg = context.board === "organization";
       // ▶ stands only on a task that is on and neither at work nor waiting in its helper's line.
-      const runs = one.enabled && standsAs !== "running" && standsAs !== "queued";
+      // ▶ stands only on a task the scheduler holds on: while a switch press is out the row has none, as an off row has none, and it
+      // comes with the read after the on's answer. A run asked before the on is saved is read off by the scheduler and never runs.
+      const runs = one.enabled && standsAs !== "running" && standsAs !== "queued" && !waits(one, "on", "off");
       // On the organisation's board a task carries its maker's mark: whose conversation runs it, whose use it counts as.
       const maker = !onOrg || one.owner === undefined ? undefined : context.people?.find?.((each) => each.person === one.owner);
       // A maker with no display name is named by the letter the mark shows.
