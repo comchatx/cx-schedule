@@ -222,6 +222,42 @@ it("▶ calls the scheduler's own /cron run with the task's id and turns while p
   expect(p.written).toEqual([]);
 });
 
+it("keeps a task switched off by the pointer in its place while the pointer stays on the rows, so a second press there is the same task's", async () => {
+  const p = page([card("a", { next: at(4, 8, 0) }), card("b", { next: at(4, 9, 0) }), card("c", { next: at(4, 10, 0) })]);
+  await settle();
+  const order = () => [...p.document.querySelectorAll(".tk-row")].map((one) => one.id);
+  const pointer = (id: string) => p.key(id, "switch")!.dispatchEvent(new p.window.MouseEvent("click", { bubbles: true, detail: 1 }));
+  pointer("a");
+  await settle();
+  // The package writes the task off, and the page reads it again: the row stays first while the pointer is on the rows.
+  const { next: _next, ...off } = card("a", { enabled: false });
+  await p.change(off);
+  expect([order(), p.key("a", "switch")!.getAttribute("aria-checked")]).toEqual([["schedule-a.md", "schedule-b.md", "schedule-c.md"], "false"]);
+  // A second press at the same place turns the same task back on.
+  (p.document.querySelectorAll('.tk-row [data-act="switch"]')[0] as unknown as { dispatchEvent(event: unknown): boolean }).dispatchEvent(new p.window.MouseEvent("click", { bubbles: true, detail: 1 }));
+  await settle();
+  expect(p.called).toEqual(["cron disable a", "cron enable a"]);
+  await p.change(card("a", { next: at(4, 8, 0) }));
+  pointer("b");
+  await settle();
+  const { next: _later, ...bOff } = card("b", { enabled: false });
+  await p.change(bOff);
+  expect(order()).toEqual(["schedule-a.md", "schedule-b.md", "schedule-c.md"]);
+  // The pointer goes elsewhere on the page: the task off sorts to the end.
+  p.document.body.dispatchEvent(new p.window.PointerEvent("pointerover", { bubbles: true }));
+  expect(order()).toEqual(["schedule-a.md", "schedule-c.md", "schedule-b.md"]);
+});
+
+it("moves a task switched off by the keyboard to the end at once, the keyboard with it", async () => {
+  const p = page([card("a", { next: at(4, 8, 0) }), card("b", { next: at(4, 9, 0) })]);
+  await settle();
+  p.key("a", "switch")!.click();
+  await settle();
+  const { next: _next, ...off } = card("a", { enabled: false });
+  await p.change(off);
+  expect([[...p.document.querySelectorAll(".tk-row")].map((one) => one.id), p.document.activeElement]).toEqual([["schedule-b.md", "schedule-a.md"], p.key("a", "switch")]);
+});
+
 it("the switch calls /cron disable and enable, by a press and by Space, the keyboard left on it, and a held Space calls nothing", async () => {
   const p = page([card("weekday", { name: "价格检查" })]);
   await settle();
@@ -1067,4 +1103,3 @@ it("until the tab's first read answers it is drawn loading, with main's 正在�
   expect(p.document.querySelector(".tk-sk")).toBeNull();
   expect(p.document.querySelector(".board-empty")?.textContent).toBe("后台任务会显示在这里。");
 });
-
