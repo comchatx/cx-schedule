@@ -765,14 +765,14 @@ it("a press the scheduler answers without changing the card is released all the 
   expect(p.called).toEqual(["cron run one", "cron disable one", "cron run one"]);
 });
 
-it("a refused sync is said with main's line, and the row is drawn as the read finds it", async () => {
+it("a refused sync is not said, pi having taken the press, and the row is drawn as the read finds it", async () => {
   const on = card("one", { name: "价格检查" });
   const p = page([on]);
   await settle();
   p.sync.next = () => Promise.reject(new Error("command_error: The cards were not written."));
   p.key("one", "switch")!.click();
   await settle();
-  expect(await p.said()).toBe("没有成功，请重试。");
+  expect(await p.said()).not.toBe("没有成功，请重试。");
   expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("true");
   p.sync.next = () => Promise.resolve("handled");
   p.key("one", "switch")!.click();
