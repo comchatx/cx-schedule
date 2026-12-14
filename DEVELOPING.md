@@ -107,7 +107,5 @@ npm test
 - `test/page.dom.test.ts` loads the page in happy-dom, with the board's bridge stood in for.
 - `test/run-notice.test.ts` covers the run's match on fixture task files.
 - `test/run-notice.pi.test.ts` runs a scheduled run through the real scheduler in-process: it reaches cx as the notice, the same words typed stay the seller's, and a helper's process is left alone.
-
-## Release
-
-A `v*` tag whose name is the version publishes by npm's trusted publishing (`.github/workflows/release.yml`).
+- `test/rig/serve.ts` draws the page in a browser as the board does (`npm run rig`, then <http://127.0.0.1:9612/?scene=both>). The page gets the root's theme and language marks, the platform's theme values (`test/rig/theme.json`, copied from comchatx `src/web/site/theme.css` for the names `THEME_VALUES` hands a page), a stand-in for the board's bridge, and the kit from `@comchatx/cx-board` (a development dependency). The bridge reads canned cards and answers each command after `delay` ms (`/page?scene=…&lang=zh|en&theme=light|dark&delay=…`). `/?scene=` shows one scene at 384, 288 and 390 px, in both languages and both themes. Its scenes are `both`, `ask`, `stopped`, `waiting` and `plain`.
+- `test/stills.chrome.test.ts` writes one PNG a scene into the folder `RIG_STILLS` names, in a headless Chrome (`test/chrome.ts`, borrowed from `@comchatx/cx-subagents`). Without `RIG_STILLS` it is skipped, so `npm test` opens no browser. None of `test/` is in the tarball: `files` names only `extensions`, `page`, `skills`, `prompts` and the Chinese README.
