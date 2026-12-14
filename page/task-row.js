@@ -6,8 +6,9 @@
  * the presses, and hands them in.
  *
  * `host`: `h(tag, attrs, ...children)` and `icon(...paths)`, the page's own builders; `zh()`; `state`, the page's sets and maps by a card's
- * file (`asking`, `open`, `every`, `calling`, `settling`); `keyed()`, whether the board lets the page call a command; `press(one, press)`,
- * the page's press, answering, granted or not, once the row has been read again after its answer; `card(file)`, the task as last read, undefined once gone; `draw()`; `focusOn(one, selector)`; `say(words)`; `page`, the element the rows stand in;
+ * file (`asking`, `open`, `every`, `calling`, `settling`; `calling` holds each row's presses out, in the order pressed, as `{ press }`);
+ * `keyed()`, whether the board lets the page call a command; `press(one, press)`, the page's press, sent at once and answering, granted
+ * or not, once the row has been read again after its answer; `draw()`; `focusOn(one, selector)`; `say(words)`; `page`, the element the rows stand in;
  * `context()`, the board's context; `fit`: "page" for the 后台任务 page's row, "card" for a helper's card (the facts across the row under
  * the name and its keys, the name in two lines, designer correction 8). On a card: `prefix`, put before each key's `data-act`; `level`,
  * the name's heading; `within(one)`, the element the row's block stands in, and `none(one)`, where the keyboard goes once the block's
@@ -378,8 +379,8 @@
     }
 
     /** A key whose command is out, or whose card is waited on, shows the ring in place of its mark and takes no second press. */
-    const waits = (one, ...presses) => presses.includes(state.calling.get(one.file)) || presses.includes(state.settling?.get(one.file)?.press)
-      || (queues.get(one.file)?.list ?? []).some((each) => presses.includes(each.press));
+    const waits = (one, ...presses) => (state.calling.get(one.file) ?? []).some((each) => presses.includes(each.press))
+      || presses.includes(state.settling?.get(one.file)?.press);
     const busyWith = (one) => state.calling.has(one.file) || state.settling?.has(one.file) === true;
     /** Answered, a row that left hands the keyboard on as main's board does when a card leaves: the row after it as they stood, else the one before; there `act`, else its first key; with none left, the empty line. */
     const block = (one) => host.within?.(one) ?? host.page;
@@ -392,43 +393,10 @@
     };
 
     /**
-     * A row's presses, kept in the order pressed and sent one at a time: the next once the answer to the one before, granted or refused,
-     * has landed and the row has been read again (`host.press` answers then). The task as that read finds it decides: a switch press is
-     * sent only where the task does not already stand so, and switch presses waiting side by side fold into the last of them (off, on and
-     * off before the first answer sends the off alone). A read that no longer has the task (deleted, moved, or gone from another place)
-     * drops the rest of that row's presses, nothing sent for them. Each row's presses are its own. The promise is the press's own answer,
-     * false where it was folded, dropped or not sent.
+     * A row as the page draws it: its card, then each press out over it in the order pressed. Every press is sent at the press itself,
+     * since the board refuses a command a page makes later than a press; pi runs a row's commands in the order they come.
      */
-    const queues = new Map();
-    const SWITCH = new Set(["on", "off"]);
-    const send = (one, press) => new Promise((done) => {
-      const queue = queues.get(one.file) ?? { list: [], out: false };
-      queues.set(one.file, queue);
-      const last = queue.list.at(-1);
-      if (SWITCH.has(press) && last !== undefined && SWITCH.has(last.press)) { last.done(false); queue.list[queue.list.length - 1] = { press, done }; }
-      else queue.list.push({ press, done });
-      if (queue.out) { host.draw(); return; }
-      void pump(one.file, queue);
-    });
-    const pump = async (file, queue) => {
-      queue.out = true;
-      while (queue.list.length > 0) {
-        const next = queue.list.shift();
-        const task = host.card(file);
-        if (task === undefined) { next.done(false); for (const left of queue.list.splice(0)) left.done(false); break; }
-        if (SWITCH.has(next.press) && (task.enabled ? "on" : "off") === next.press) { next.done(false); continue; }
-        next.done(await host.press(task, next.press));
-      }
-      queue.out = false;
-      queues.delete(file);
-      host.draw();
-    };
-    /** A row as the page draws it: pressed by the press out, then by each press waiting, in order. */
-    const shown = (one, busy = false) => {
-      const out = state.calling.get(one.file);
-      const drawn = out === undefined ? one : pressedAs(one, out, busy);
-      return (queues.get(one.file)?.list ?? []).reduce((row, each) => pressedAs(row, each.press, busy), drawn);
-    };
+    const shown = (one, busy = false) => (state.calling.get(one.file) ?? []).reduce((row, each) => pressedAs(row, each.press, busy), one);
 
     /** The switch turns on Space as on Enter, the keyboard left on it as the row is drawn again. */
     /**
@@ -438,10 +406,12 @@
      */
     const tall = new Map();
     const turn = (one) => {
+      // A task being deleted or moved off this board takes no other press: its × or move key shows the ring.
+      if (waits(one, "delete", "move")) return;
       const drawn = document.getElementById(one.file);
       const facts = drawn?.querySelector(".tk-facts");
       if (drawn && !tall.has(one.file)) tall.set(one.file, { row: drawn.getBoundingClientRect().height, facts: facts?.getBoundingClientRect().height });
-      void send(one, one.enabled ? "off" : "on");
+      void host.press(one, one.enabled ? "off" : "on");
       host.focusOn(one, `[data-act="${a("switch")}"]`);
     };
     /** `busy`: on a helper's card, the helper has a job at work, so a run pressed now waits in its line and is said so. */
@@ -462,7 +432,7 @@
         onclick: () => {
           if (waits(one, "move", "delete")) return;
           const place = placeOf(one);
-          send(one, "move").then((done) => {
+          host.press(one, "move").then((done) => {
             if (!done) return;
             state.open.delete(one.file); state.every.delete(one.file);
             host.say(w().moved);
@@ -471,7 +441,7 @@
         } }, waits(one, "move") ? ring() : h("span", { class: "tk-org", "aria-hidden": "true" }, h("span", {}, org.letter)));
       const keys = !host.keyed() || !one.agrees ? (made ? [made] : []) : [made, move,
         runs ? h("button", { type: "button", class: "hc-mark", "data-act": a("run"), "aria-label": w().named(w().run, one.name), title: w().run,
-          onclick: () => { void send(one, "run"); host.focusOn(one, `[data-act="${a("switch")}"]`); host.say(busy === true ? w().did.queued : w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
+          onclick: () => { if (waits(one, "delete", "move")) return; void host.press(one, "run"); host.focusOn(one, `[data-act="${a("switch")}"]`); host.say(busy === true ? w().did.queued : w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
         h("button", { type: "button", class: "tk-switch", role: "switch", "data-act": a("switch"), "aria-checked": String(one.enabled), "aria-label": one.name,
           onclick: (event) => turn(one, event),
           onkeydown: (event) => { if (event.key === " ") { event.preventDefault(); if (!event.repeat) turn(one); } },
@@ -492,7 +462,7 @@
             state.asking.delete(one.file);
             host.draw();
             host.focusOn(one, `[data-act="${a("delete")}"]`);
-            send(one, "delete").then((done) => {
+            host.press(one, "delete").then((done) => {
               if (!done) return;
               state.open.delete(one.file); state.every.delete(one.file);
               host.say(w().deleted);

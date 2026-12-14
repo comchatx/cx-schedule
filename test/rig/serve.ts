@@ -121,7 +121,8 @@ const bridge = (files: Files, locale: Locale, theme: string, delay: number, scen
     list: async () => [...files].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })),
     read: async (file) => { const one = files.get(String(file)); if (one === undefined) throw new Error("missing"); return one.text; },
     write: async () => { throw new Error("not this page's"); },
-    command: (name, words) => later("handled").then((answer) => {
+    // As the platform's page proxy does: a command made with no live press is refused there, "no_press", and never reaches the app.
+    command: (name, words) => navigator.userActivation?.isActive !== true ? Promise.reject(new Error("no_press")) : later("handled").then((answer) => {
       const [verb, arg] = String(words).split(" ");
       if (name === "bg" && verb === "kill" && ${JSON.stringify(scene.kill ?? "write")} === "write") { end(arg, { status: "killed", end: new Date().toISOString() }); changed(); }
       if (name === "cx-background" && verb === "remove") { for (const file of [...files.keys()]) if (file === "command-" + arg + ".md") files.delete(file); changed(); }
