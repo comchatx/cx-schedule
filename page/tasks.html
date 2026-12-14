@@ -305,20 +305,20 @@
   /** The scheduler's own words for each key (`/cron run|enable|disable <id>`). */
   const VERBS = { run: "run", on: "enable", off: "disable", delete: "delete" };
   /** The package's own command: `sync` writes the tab's cards as the scheduler's file stands, and answers once they do. */
-  const COMMAND = "cx-background";
+  const COMMAND = "cx-schedule";
   const refused = (error) => { if (error?.message === "unavailable") { keyed = false; hush(); } else say(w().notDone); };
   /**
    * A press's command. A command's ■ is pi-background's own `/bg kill <bgN>`, its × cx-background's `/cx-background remove <key>`, on the
-   * seller's own pi. The move is the package's own (`/cx-background move <id>`), on the presser's pi. Any other is the scheduler's, on the
+   * seller's own pi. The move is the package's own (`/cx-schedule move <id>`), on the presser's pi. Any other is the scheduler's, on the
    * pi of the person whose conversation holds the task: on the organisation's board its card's `owner`.
    */
-  const commandOf = (one, press) => (press === "stop" ? ["bg", `kill ${one.job}`] : press === "remove" ? ["cx-background", `remove ${one.key}`] : press === "move" ? ["cx-background", `move ${one.id}`] : ["cron", `${VERBS[press]} ${one.id}`, ...(onOrg() && one.owner !== undefined ? [{ person: one.owner }] : [])]);
+  const commandOf = (one, press) => (press === "stop" ? ["bg", `kill ${one.job}`] : press === "remove" ? ["cx-background", `remove ${one.key}`] : press === "move" ? [COMMAND, `move ${one.id}`] : ["cron", `${VERBS[press]} ${one.id}`, ...(onOrg() && one.owner !== undefined ? [{ person: one.owner }] : [])]);
   /** The package's sync, on the pi that wrote the row's card: on the organisation's board its owner's. */
   const syncOf = (one) => [COMMAND, "sync", ...(onOrg() && one.owner !== undefined ? [{ person: one.owner }] : [])];
   /** Which board the page is on, as the board says (`context.board`). */
   const onOrg = () => board?.context?.board === "organization";
   /**
-   * A press: the scheduler's command, called once on the seller's pi, then the package's `/cx-background sync`, which answers once the
+   * A press: the scheduler's command, called once on the seller's pi, then the package's `/cx-schedule sync`, which answers once the
    * tab's cards stand as the scheduler's file does. The row is drawn pressed while the two are out; then the tab is read once and the row
    * drawn as that read says. The answer is true where both were done; a refused scheduler command brings the row back as it was, and a
    * refused sync is said, the row drawn as the read finds it. A command's row calls no sync: ■ draws it stopped until its card says it

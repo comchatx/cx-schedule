@@ -6,6 +6,10 @@
 - While a key's command is out, Delete, Move to organisation board and a command's × show the page's ring and take no second press.
 - The page names its language as it loads: an English page no longer first declares Chinese.
 
+## 0.8.1
+
+- The package's own command, which the page calls for `sync` and `move`, is named `cx-schedule`; it was `cx-background`, which `@comchatx/cx-background` also registers. With both installed, pi listed the two as `cx-background:1` and `cx-background:2`, and the platform, which runs a page's command by the name pi lists, refused the page's `sync` and `move`: after ▶, the switch or ×, the page said the press did not go through, and a move to the organisation's board did not happen. `comchatx.board.commands` adds `cx-schedule`.
+
 ## 0.8.0
 
 - The tab's folder is `background-tasks`, a plain name in no interface language, in place of `后台任务`: on the person's board and the organisation's, and in the tab's address. The seller still reads it as 后台任务 / Background tasks.

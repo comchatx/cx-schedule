@@ -51,7 +51,7 @@
         "zh": "后台任务",
         "en": "Background tasks"
       },
-      "commands": ["cron", "bg", "cx-background"]
+      "commands": ["cron", "bg", "cx-background", "cx-schedule"]
     },
     "notices": {
       "cx-schedule.run": {
@@ -98,6 +98,7 @@
   },
   "devDependencies": {
     "@amaster.ai/pi-task-scheduler": "0.1.45",
+    "@comchatx/cx-background": "0.2.0",
     "@earendil-works/pi-coding-agent": "1.7.0",
     "@types/node": "26.2.0",
     "happy-dom": "21.0.4",
