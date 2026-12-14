@@ -72,7 +72,9 @@
  * file (`asking`, `open`, `every`, `calling`, `settling`); `keyed()`, whether the board lets the page call a command; `press(one, press)`,
  * the page's press, answering true once done; `draw()`; `focusOn(one, selector)`; `say(words)`; `page`, the element the rows stand in;
  * `context()`, the board's context; `fit`: "page" for the 后台任务 page's row, "card" for a helper's card (the facts across the row under
- * the name and its keys, the name in two lines, designer correction 8).
+ * the name and its keys, the name in two lines, designer correction 8). On a card: `prefix`, put before each key's `data-act`; `level`,
+ * the name's heading; `within(one)`, the element the row's block stands in, and `none(one)`, where the keyboard goes once the block's
+ * last row left; `movable`, whether the move key may stand (the 后台任务 page's alone).
  */
 (() => {
   "use strict";
@@ -137,6 +139,7 @@
   const WORDS = {
     zh: {
       seconds: (n) => `${n} 秒`, minutes: (n) => `${n} 分钟`, hoursMinutes: (hr, m) => `${hr} 小时 ${m} 分钟`,
+      schedule: "定时任务",
       hourly: "每小时", daily: (t) => `每天 ${t}`, weekly: (day, t) => `每${day} ${t}`, weekdays: (t) => `工作日 ${t}`, everyHours: (n) => `每 ${n} 小时`, once: "不重复",
       dayNames: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
       step: { todo: "下次运行", now: "正在运行", done: "已完成", failed: "失败", stopped: "已停止" },
@@ -154,6 +157,7 @@
     },
     en: {
       seconds: (n) => `${n} sec`, minutes: (n) => `${n} min`, hoursMinutes: (hr, m) => `${hr} hr ${m} min`,
+      schedule: "Scheduled tasks",
       hourly: "Hourly", daily: (t) => `Daily at ${t}`, weekly: (day, t) => `Every ${day} at ${t}`, weekdays: (t) => `Weekdays at ${t}`, everyHours: (n) => `Every ${n} hours`, once: "Once",
       dayNames: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
       step: { todo: "Next run", now: "Running now", done: "Done", failed: "Failed", stopped: "Stopped" },
@@ -354,16 +358,19 @@
     const waits = (one, ...presses) => presses.includes(state.calling.get(one.file)) || presses.includes(state.settling?.get(one.file)?.press);
     const busyWith = (one) => state.calling.has(one.file) || state.settling?.has(one.file) === true;
     /** Answered, a row that left hands the keyboard on as main's board does when a card leaves: the row after it as they stood, else the one before; there `act`, else its first key; with none left, the empty line. */
-    const handOn = (place, act) => {
+    const block = (one) => host.within?.(one) ?? host.page;
+    const placeOf = (one) => [...block(one).querySelectorAll(".tk-row")].findIndex((each) => each.id === one.file);
+    const handOn = (one, place, act) => {
       if (document.activeElement !== document.body && document.activeElement !== null) return;
-      const left = [...host.page.querySelectorAll(".tk-row")];
+      const left = [...block(one).querySelectorAll(".tk-row")];
       const next = left[Math.min(place, left.length - 1)];
-      (next?.querySelector(`[data-act="${a(act)}"]`) ?? next?.querySelector(".tk-keys [data-act]") ?? next?.querySelector("[data-act]") ?? host.page.querySelector(".board-empty"))?.focus({ preventScroll: true });
+      (next?.querySelector(`[data-act="${a(act)}"]`) ?? next?.querySelector(".tk-keys [data-act]") ?? next?.querySelector("[data-act]") ?? host.none?.(one) ?? host.page.querySelector(".board-empty"))?.focus({ preventScroll: true });
     };
 
     /** The switch turns on Space as on Enter, the keyboard left on it as the row is drawn again. */
     const turn = (one) => { host.press(one, one.enabled ? "off" : "on"); host.focusOn(one, `[data-act="${a("switch")}"]`); };
-    function row(one) {
+    /** `busy`: on a helper's card, the helper has a job at work, so a run pressed now waits in its line and is said so. */
+    function row(one, busy = false) {
       const standsAs = standing(one);
       const context = host.context?.() ?? {};
       const onOrg = context.board === "organization";
@@ -378,17 +385,17 @@
       const org = host.movable === true && context.board === "own" ? context.organization : undefined;
       const move = typeof org?.letter === "string" && org.letter !== "" && h("button", { type: "button", class: "hc-mark", "data-act": a("move"), "aria-label": w().named(w().move, one.name), title: w().move, "aria-disabled": waits(one, "move") && "true",
         onclick: () => {
-          const place = [...host.page.querySelectorAll(".tk-row")].findIndex((each) => each.id === one.file);
+          const place = placeOf(one);
           host.press(one, "move").then((done) => {
             if (!done) return;
             state.open.delete(one.file); state.every.delete(one.file);
             host.say(w().moved);
-            handOn(place, "move");
+            handOn(one, place, "move");
           });
         } }, waits(one, "move") ? ring() : h("span", { class: "tk-org", "aria-hidden": "true" }, h("span", {}, org.letter)));
       const keys = !host.keyed() || !one.agrees ? (made ? [made] : []) : [made, move,
         runs ? h("button", { type: "button", class: "hc-mark", "data-act": a("run"), "aria-label": w().named(w().run, one.name), title: w().run,
-          onclick: () => { host.press(one, "run"); host.focusOn(one, `[data-act="${a("switch")}"]`); host.say(w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
+          onclick: () => { host.press(one, "run"); host.focusOn(one, `[data-act="${a("switch")}"]`); host.say(busy === true ? w().did.queued : w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
         h("button", { type: "button", class: "tk-switch", role: "switch", "data-act": a("switch"), "aria-checked": String(one.enabled), "aria-label": one.name,
           onclick: () => turn(one),
           onkeydown: (event) => { if (event.key === " ") { event.preventDefault(); if (!event.repeat) turn(one); } },
@@ -405,7 +412,7 @@
           h("button", { type: "button", "data-act": a("delete-yes"), onclick: () => {
             // The row stays, its × under the keyboard, while pi has the call. Answered, the row leaves and the keyboard is handed on.
             // Refused, the row stays and the page says so.
-            const place = [...host.page.querySelectorAll(".tk-row")].findIndex((each) => each.id === one.file);
+            const place = placeOf(one);
             state.asking.delete(one.file);
             host.draw();
             host.focusOn(one, `[data-act="${a("delete")}"]`);
@@ -413,11 +420,11 @@
               if (!done) return;
               state.open.delete(one.file); state.every.delete(one.file);
               host.say(w().deleted);
-              handOn(place, "delete");
+              handOn(one, place, "delete");
             });
           } }, w().del)));
       const shows = state.open.has(one.file);
-      const name = h("h3", { class: "bp-name tk-name tk-named", id: `${one.file}-name`, dir: "auto" },
+      const name = h(host.level ?? "h3", { class: "bp-name tk-name tk-named", id: `${one.file}-name`, dir: "auto" },
         h("button", { type: "button", class: "tk-open", "data-act": a("runs"), "aria-expanded": String(shows), "aria-controls": `${one.file}-runs`,
           onclick: () => { if (shows) { state.open.delete(one.file); state.every.delete(one.file); } else state.open.add(one.file); host.draw(); host.focusOn(one, `[data-act="${a("runs")}"]`); } },
           h("span", { title: one.name }, one.name)));
@@ -621,7 +628,7 @@
         // Answered, the row leaves and the keyboard goes on as main's board hands it on when a card leaves: the row after it as they stood,
         // else the one before; there its ×, else its first key; with none left, the empty line. Refused, the row stays and the page says so.
         const place = [...page.querySelectorAll(".tk-row")].findIndex((each) => each.id === one.file);
-        pressOn(one, "remove").then((done) => { if (done) rows.handOn(place, "remove"); });
+        pressOn(one, "remove").then((done) => { if (done) rows.handOn(one, place, "remove"); });
       })];
     // ■ asks first, the signed helper card's question across the row; Escape and 取消 keep the command running.
     const keep = () => { asking.delete(one.file); draw(); focusOn(one, '[data-act="stop"]'); };
@@ -648,7 +655,7 @@
     const name = w().lists[kind];
     return h("section", { class: "tk-list", "aria-labelledby": `list-${kind}` },
       h("h2", { class: "bp-head tk-head", id: `list-${kind}` }, icon(...KIND[kind]), h("span", {}, name), h("span", { class: "tk-count" }, String(items.length))),
-      h("ul", { class: "bp-rows" }, items.map(kind === "command" ? commandRow : rows.row)));
+      h("ul", { class: "bp-rows" }, items.map((one) => (kind === "command" ? commandRow(one) : rows.row(one)))));
   }
   function draw() {
     const focused = document.activeElement;
