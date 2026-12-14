@@ -14,7 +14,7 @@ export const PERSON_FACTS = "CX_PERSON_FACTS";
 /** pi-subagents' mark of the process that hosts helpers' sessions: no scheduler of the seller's conversations runs there. */
 export const CHILD = "PI_SUBAGENT_CHILD";
 /** The package's own command, which its page calls through the board. */
-export const COMMAND = "cx-background";
+export const COMMAND = "cx-schedule";
 /** The scheduler's own settings key, where the box points its `dataDir`. */
 export const SETTINGS_KEY = "pi-scheduler";
 /** A card of this package's in the tab; the tab's other files are not this package's. */
@@ -223,7 +223,7 @@ export function takeInOld(person: string, organisation: string | undefined): voi
 
 /**
  * The board's 后台任务 tab, kept as this conversation's task file stands: at each session start, at each change of the scheduler's
- * directory while the session lasts, and at `/cx-background sync`. The page's keys call the scheduler's own command through the board,
+ * directory while the session lasts, and at `/cx-schedule sync`. The page's keys call the scheduler's own command through the board,
  * then `sync`, which answers once the cards stand as the scheduler's file does: the page reads the tab after that answer.
  */
 export function boardCards(pi: ExtensionAPI): void {
