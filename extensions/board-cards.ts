@@ -3,15 +3,18 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, watch, writeF
 import { basename, join } from "node:path";
 import { isProjectTrusted, loadPiSettings, resolveHome } from "@amaster.ai/pi-shared/settings";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { takeIn } from "./take-in.js";
 
 /** The board's tab the package's page is declared for (`package.json`, `comchatx.board`). */
-export const TAB = "后台任务";
+export const TAB = "background-tasks";
+/** The tab's folder before 0.8.0, taken in at each session start while one is there. */
+export const OLD_TAB = "后台任务";
 /** The environment the computer hands each person's pi, naming that person's board. */
 export const PERSON_FACTS = "CX_PERSON_FACTS";
 /** pi-subagents' mark of the process that hosts helpers' sessions: no scheduler of the seller's conversations runs there. */
 export const CHILD = "PI_SUBAGENT_CHILD";
 /** The package's own command, which its page calls through the board. */
-export const COMMAND = "cx-background";
+export const COMMAND = "cx-schedule";
 /** The scheduler's own settings key, where the box points its `dataDir`. */
 export const SETTINGS_KEY = "pi-scheduler";
 /**
@@ -287,8 +290,20 @@ export function move(dataDir: string, sessionId: string, id: string, person: str
 }
 
 /**
+ * What the folder's name before 0.8.0 left, taken in: the person's old tab and the organisation's, each into the tab, before the mirror
+ * writes. The old folder's cards come in with the rest and the mirror then writes the tab as the task file stands, so a card of the
+ * package's that came in under a second name is removed as any card not wanted is; a file of the seller's comes in under its own name, or
+ * `-2` where the tab holds that name already. It looks and acts at each session start, with nothing recording that it ran.
+ */
+export function takeInOld(person: string, organisation: string | undefined): void {
+  for (const board of organisation === undefined ? [person] : [person, organisation]) {
+    try { takeIn(join(board, OLD_TAB), join(board, TAB)); } catch { /* what is left is taken in at the next start */ }
+  }
+}
+
+/**
  * The board's 后台任务 tab, kept as this conversation's task file stands: at each session start, at each change of the scheduler's
- * directory while the session lasts, and at `/cx-background sync`. The page's keys call the scheduler's own command through the board,
+ * directory while the session lasts, and at `/cx-schedule sync`. The page's keys call the scheduler's own command through the board,
  * then `sync`, which answers once the cards stand as the scheduler's file does: the page reads the tab after that answer.
  */
 export function boardCards(pi: ExtensionAPI): void {
@@ -322,6 +337,7 @@ export function boardCards(pi: ExtensionAPI): void {
     const org = organisationDir();
     const organisation = org === undefined ? undefined : { dir: org, moved: movedFile(dataDir, session) };
     mkdirSync(dataDir, { recursive: true });
+    takeInOld(person, org);
     // A named task's ended runs, as the cards hold them from before this start.
     for (const dir of [join(person, TAB), ...(org === undefined ? [] : [join(org, TAB)])]) {
       for (const [id, runs] of readHelped(dir)) if (!helpers.has(id)) helpers.set(id, { runs });

@@ -9,6 +9,22 @@
 - DEVELOPING says what the seller meets: the scheduler's English notices, a run dropped while the chat is held, and a missed time not run later.
 - The tests run on pi 1.8.0.
 
+## 0.8.2
+
+- The page lists the background commands `@comchatx/cx-background` writes in the tab, under the scheduled tasks, as the signed sheet draws them: the heading 后台命令 / Background commands with the count; each command as cx wrote it, its start with its mark (running, done, failed, stopped), and how long. ■ stops a running one after a question, by pi-background's own `/bg kill`; × removes an ended one, by cx-background's own `/cx-background remove`. With no command card the list is not drawn.
+- While a key's command is out, Delete, Move to organisation board and a command's × show the page's ring and take no second press.
+- A command's ■ and × wait on its card, not on pi's answer: the row shows the ring until a read finds the card ended (■) or gone (×), then draws and says what the card holds; after 10 s with the card unchanged, the row is as it was and the page says 「没有成功，请重试。」.
+- The page names its language as it loads: an English page no longer first declares Chinese.
+
+## 0.8.1
+
+- The package's own command, which the page calls for `sync` and `move`, is named `cx-schedule`; it was `cx-background`, which `@comchatx/cx-background` also registers. With both installed, pi listed the two as `cx-background:1` and `cx-background:2`, and the platform, which runs a page's command by the name pi lists, refused the page's `sync` and `move`: after ▶, the switch or ×, the page said the press did not go through, and a move to the organisation's board did not happen. `comchatx.board.commands` adds `cx-schedule`.
+
+## 0.8.0
+
+- The tab's folder is `background-tasks`, a plain name in no interface language, in place of `后台任务`: on the person's board and the organisation's, and in the tab's address. The seller still reads it as 后台任务 / Background tasks.
+- At each session start, before the cards are written, the person's old tab and the organisation's are taken into the new one. Each file is linked in under its own name before it leaves the old folder, keeping its name, its time and its bytes; a name the tab holds already is not written over, and other bytes come in as `-2`. The cards are then written as the task file stands, so a card of a task that is gone, or one that came in under a second name, is removed as before; a file of the seller's stays. An old folder left empty is removed, and nothing records that the step ran.
+
 ## 0.7.0
 
 - `/cx-background move <id>` gives a task to the organisation's board: its card is written there with `owner` first, and only then does the person's own card go and `Moved:` get said; a board that does not take the card refuses the move. The mirror removes there only its own person's cards.

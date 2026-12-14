@@ -108,9 +108,9 @@ it("one run, then the same conversation reloaded: the task runs once, and nothin
 }, 30_000);
 
 /** The move key's call as it reaches pi, as the board hands any command. */
-async function background(pi: Awaited<ReturnType<typeof box>>, text: string): Promise<string | undefined> {
+async function ours(pi: Awaited<ReturnType<typeof box>>, text: string): Promise<string | undefined> {
   let disposition: string | undefined;
-  await pi.session.prompt(`/cx-background ${text}`, { streamingBehavior: "steer", source: "rpc", preflightResult: (one: string) => { disposition = one; } } as never);
+  await pi.session.prompt(`/cx-schedule ${text}`, { streamingBehavior: "steer", source: "rpc", preflightResult: (one: string) => { disposition = one; } } as never);
   return disposition;
 }
 
@@ -119,7 +119,7 @@ it("move gives a task to the organisation: its card leaves the person's own tab 
   try {
     const [file, , id] = await withTask(pi);
     const calls = pi.faux.state.callCount;
-    expect(await background(pi, `move ${id}`)).toBe("handled");
+    expect(await ours(pi, `move ${id}`)).toBe("handled");
     const there = await until(() => pi.orgCards()[file], "the card on the organisation's board");
     expect(there).toContain('\nowner: "seller"\n');
     await until(() => (pi.cards()[file] === undefined ? true : undefined), "the card gone from the person's own");
@@ -139,7 +139,7 @@ it("move in no organisation is refused by an error notice, and the card stays", 
   const pi = await box([boardCards]);
   try {
     const [file, , id] = await withTask(pi);
-    expect(await background(pi, `move ${id}`)).toBe("handled");
+    expect(await ours(pi, `move ${id}`)).toBe("handled");
     expect(pi.errors).toEqual(["Not a member of an organisation."]);
     expect(pi.cards()[file]).toBeDefined();
   } finally {
@@ -152,19 +152,19 @@ it("sync answers once the cards stand as the scheduler's file does: read at its 
   try {
     const [file, , id] = await withTask(pi);
     expect(await call(pi, `disable ${id}`)).toBe("handled");
-    expect(await background(pi, "sync")).toBe("handled");
+    expect(await ours(pi, "sync")).toBe("handled");
     // Read at once, with no wait for the watch: the card is already off.
     expect(pi.cards()[file]).toContain("enabled: false");
     const off = pi.cards()[file];
     // The scheduler answers a second disable without changing its file; sync answers all the same, the card as it was.
     expect(await call(pi, `disable ${id}`)).toBe("handled");
-    expect(await background(pi, "sync")).toBe("handled");
+    expect(await ours(pi, "sync")).toBe("handled");
     expect(pi.cards()[file]).toBe(off);
     expect(await call(pi, `delete ${id}`)).toBe("handled");
-    expect(await background(pi, "sync")).toBe("handled");
+    expect(await ours(pi, "sync")).toBe("handled");
     expect(pi.cards()[file]).toBeUndefined();
-    expect(await background(pi, "nothing")).toBe("handled");
-    expect(pi.errors).toEqual(["Usage: /cx-background move <task-id> | sync"]);
+    expect(await ours(pi, "nothing")).toBe("handled");
+    expect(pi.errors).toEqual(["Usage: /cx-schedule move <task-id> | sync"]);
   } finally {
     await pi.close();
   }
@@ -177,11 +177,11 @@ it("move where the organisation's board does not take the card is refused by an 
     await until(() => (existsSync(pi.orgTab) ? true : undefined), "the organisation's tab");
     chmodSync(pi.orgTab, 0o500);
     const [file, , id] = await withTask(pi);
-    expect(await background(pi, `move ${id}`)).toBe("handled");
+    expect(await ours(pi, `move ${id}`)).toBe("handled");
     expect(pi.errors).toEqual(["The organisation's board did not take the task."]);
     expect(pi.notices.some((one) => one.startsWith("Moved:"))).toBe(false);
     expect(pi.cards()[file]).toBeDefined();
-    expect(await background(pi, `move ${id}`)).toBe("handled");
+    expect(await ours(pi, `move ${id}`)).toBe("handled");
     expect(pi.errors).toHaveLength(2);
     expect(pi.cards()[file]).toBeDefined();
   } finally {
