@@ -7,7 +7,8 @@
  * The page gets what the platform's page proxy puts before it (`src/platform/pages-proxy.ts`): the root marked with the theme and the
  * language, the theme's values on `:root` (`theme.json`, copied from the platform), the board's bridge, then the kit (`@comchatx/cx-board`'s
  * `kit/`). The bridge here answers the tab's reads from the scene's files and each command after `delay` ms. A stop ends the command's card
- * as killed and a remove takes it away, as cx-background does.
+ * as killed and a remove takes it away, as cx-background does; in a scene whose kill is `lost`, the stop is answered as handled and no card
+ * is written, as pi-background answers a kill for a job it no longer has.
  */
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -51,25 +52,42 @@ const three = (now: number): Files => [
   command(4103, "bg1", ago(now, 80), "python3 sync_inventory.py", { status: "exited", exit: 1, end: iso(ago(now, 77)) }),
 ];
 
-/** What each scene holds, and the key the page presses as it opens: the first row's of that kind, as a seller presses it. */
-export const SCENES: Readonly<Record<string, { readonly about: string; readonly files: (now: number, locale: Locale) => Files; readonly press?: string }>> = {
+type Scene = {
+  readonly about: string;
+  readonly files: (now: number, locale: Locale) => Files;
+  /** The keys the page presses as it opens, one after another, each the first of its kind: as a seller presses them. */
+  readonly press?: readonly string[];
+  /** How a kill is answered: the card written killed (cx-background), or handled with no card written. */
+  readonly kill?: "write" | "lost";
+  /** In the sheet view, how long a command's answer takes, ms; and how long a still waits before it is taken. */
+  readonly delay?: number;
+  readonly wait?: number;
+};
+/** What each scene holds, and the keys the page presses as it opens. */
+export const SCENES: Readonly<Record<string, Scene>> = {
   both: { about: "both groups; three commands: running, done, failed", files: (now, locale) => [...tasks(now, locale), ...three(now)] },
-  ask: { about: "the stop question open on the running command", files: (now, locale) => [...tasks(now, locale), ...three(now)], press: "stop" },
+  ask: { about: "the stop question open on the running command", files: (now, locale) => [...tasks(now, locale), ...three(now)], press: ["stop"] },
   stopped: {
-    about: "a command the seller stopped (⊖ with its time, ×) and one cut when cx's computer went off (⊖, start only)",
+    about: "■ and 停止 pressed; the card written killed: ⊖ with its time, ×; and one cut when cx's computer went off (⊖, start only)",
     files: (now, locale) => [...tasks(now, locale),
-      command(4104, "bg4", ago(now, 20), "python3 reprice.py --dry-run", { status: "killed", end: iso(ago(now, 8)) }),
+      command(4104, "bg4", ago(now, 12), "python3 reprice.py --dry-run", { status: "running" }),
       command(4105, "bg5", ago(now, 26 * 60), "node backfill-reviews.mjs", { status: "cut" }),
       command(4102, "bg2", ago(now, 45), "node export-orders.mjs --since 2026-09-01", { status: "exited", exit: 0, end: iso(ago(now, 39)) })],
+    press: ["stop", "stop-yes"], kill: "write", delay: 300, wait: 2500,
   },
-  waiting: { about: "× pressed on an ended command, its command still out: the ring", files: (now, locale) => [...tasks(now, locale), ...three(now)], press: "remove" },
+  refused: {
+    about: "■ and 停止 pressed; handled, but the card still says running: after 10 s ■ is back and the page says 没有成功，请重试。",
+    files: (now, locale) => [...tasks(now, locale), ...three(now)],
+    press: ["stop", "stop-yes"], kill: "lost", delay: 300, wait: 12_000,
+  },
+  waiting: { about: "× pressed on an ended command, its command still out: the ring", files: (now, locale) => [...tasks(now, locale), ...three(now)], press: ["remove"] },
   plain: { about: "no command record: one group, no heading", files: (now, locale) => tasks(now, locale) },
 };
 
 const THEME = JSON.parse(readFileSync(join(HERE, "theme.json"), "utf8")) as { readonly light: Facts; readonly dark: Facts };
 
 /** The board's bridge, before the page's own script: the tab's files, read and listed; each command answered after `delay` ms. */
-const bridge = (files: Files, locale: Locale, theme: string, delay: number, press: string | undefined): string => `<script>
+const bridge = (files: Files, locale: Locale, theme: string, delay: number, scene: Scene): string => `<script>
 (() => {
   const files = new Map(${JSON.stringify(files.map(([file, body], n) => [file, { text: body, modified: 1000 + n }]))});
   const heard = { files: [], context: [], focus: [], file: [] };
@@ -88,13 +106,14 @@ const bridge = (files: Files, locale: Locale, theme: string, delay: number, pres
     write: async () => { throw new Error("not this page's"); },
     command: (name, words) => later("handled").then((answer) => {
       const [verb, arg] = String(words).split(" ");
-      if (name === "bg" && verb === "kill") { end(arg, { status: "killed", end: new Date().toISOString() }); changed(); }
+      if (name === "bg" && verb === "kill" && ${JSON.stringify(scene.kill ?? "write")} === "write") { end(arg, { status: "killed", end: new Date().toISOString() }); changed(); }
       if (name === "cx-background" && verb === "remove") { for (const file of [...files.keys()]) if (file === "command-" + arg + ".md") files.delete(file); changed(); }
       return answer;
     }),
   });
-  ${press === undefined ? "" : `const press = () => { const key = document.querySelector('[data-act="${press}"]'); if (key === null) { setTimeout(press, 30); return; } key.click(); };
-  addEventListener("load", () => setTimeout(press, 60));`}
+  const presses = ${JSON.stringify(scene.press ?? [])};
+  const press = (n) => { if (n >= presses.length) return; const key = document.querySelector('[data-act="' + presses[n] + '"]'); if (key === null) { setTimeout(() => press(n), 30); return; } key.click(); setTimeout(() => press(n + 1), 60); };
+  addEventListener("load", () => setTimeout(() => press(0), 60));
 })();
 </script>`;
 
@@ -104,7 +123,7 @@ export function page(scene: string, locale: Locale, theme: "light" | "dark", del
   const values = Object.entries(theme === "dark" ? THEME.dark : THEME.light).map(([name, value]) => `${name}: ${String(value)};`).join(" ");
   const head = `<script>document.documentElement.dataset.theme = ${JSON.stringify(theme)}; document.documentElement.dataset.locale = ${JSON.stringify(locale)};</script>`
     + `<style>:root { ${values} }</style>`
-    + bridge(one.files(now, locale), locale, theme, delay, one.press)
+    + bridge(one.files(now, locale), locale, theme, delay, one)
     + `<style>${readFileSync(join(KIT, "kit.css"), "utf8")}</style><script>${readFileSync(join(KIT, "kit.js"), "utf8")}</script>`;
   const html = readFileSync(join(ROOT, "page", "tasks.html"), "utf8");
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
@@ -116,9 +135,10 @@ export const WIDTHS = [384, 288, 390] as const;
 export const VARIANTS = [["zh", "light"], ["en", "light"], ["zh", "dark"], ["en", "dark"]] as const;
 
 /** One scene at each width and in each language and theme, each page in a frame as tall as the page, as the board holds it. */
-function sheet(scene: string, delay: number): string {
+function sheet(scene: string, delay: number | undefined): string {
+  const answer = delay ?? SCENES[scene]?.delay ?? 600_000;
   const cell = (width: number, lang: string, theme: string) => `<figure><figcaption>${String(width)} · ${lang} · ${theme}</figcaption>`
-    + `<iframe src="/page?scene=${scene}&lang=${lang}&theme=${theme}&delay=${String(delay)}" style="width:${String(width)}px"></iframe></figure>`;
+    + `<iframe src="/page?scene=${scene}&lang=${lang}&theme=${theme}&delay=${String(answer)}" style="width:${String(width)}px"></iframe></figure>`;
   return `<!doctype html><meta charset="utf-8"><title>${scene}</title><style>
   body { margin: 16px; font: 12px/1.4 system-ui, sans-serif; background: #8a8a8a; color: #fff; }
   .row { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 16px; }
@@ -143,7 +163,7 @@ export function serve(port = 0): Promise<{ readonly server: Server; readonly add
     const delay = Math.max(0, Number(url.searchParams.get("delay") ?? 400) || 0);
     const body = url.pathname === "/page"
       ? page(scene, url.searchParams.get("lang") === "en" ? "en" : "zh", url.searchParams.get("theme") === "dark" ? "dark" : "light", delay)
-      : sheet(scene, Number(url.searchParams.get("delay") ?? 600_000));
+      : sheet(scene, url.searchParams.has("delay") ? Number(url.searchParams.get("delay")) : undefined);
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(body);
   });
   return new Promise((done) => server.listen(port, "127.0.0.1", () => done({ server, address: `http://127.0.0.1:${String((server.address() as { port: number }).port)}` })));

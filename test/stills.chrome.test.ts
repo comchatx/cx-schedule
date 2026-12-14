@@ -18,13 +18,20 @@ it.skipIf(into === undefined || into === "" || at === undefined)("the rig draws 
   try {
     for (const scene of Object.keys(SCENES)) {
       await browser.open(`${address}/?scene=${scene}`);
-      await new Promise((done) => setTimeout(done, 1500));
+      await new Promise((done) => setTimeout(done, SCENES[scene]!.wait ?? 1500));
       const drawn = await browser.evaluate<number>(`[...document.querySelectorAll("iframe")].filter((frame) => frame.contentDocument?.querySelector(".tk-row") !== null).length`);
       expect(drawn, scene).toBe(12);
+      // Each frame's stopped row, and what its page said: the reprice command's in `stopped`, the running one's in `refused`.
+      const rows = await browser.evaluate<string[]>(`[...document.querySelectorAll("iframe")].map((frame) => {
+        const d = frame.contentDocument, row = [...d.querySelectorAll('[data-kind="command"]')].find((one) => /reprice|keepa/.test(one.textContent));
+        return [row?.dataset.state, [...(row?.querySelectorAll(".tk-keys [data-act]") ?? [])].map((key) => key.dataset.act + (key.querySelector(".hc-spin") ? "~" : "")).join(","), d.getElementById("said")?.textContent].join("|");
+      })`);
+      if (scene === "stopped") expect(new Set(rows), scene).toEqual(new Set(["stopped|remove|已停止", "stopped|remove|Stopped"]));
+      if (scene === "refused") expect(new Set(rows), scene).toEqual(new Set(["running|stop|没有成功，请重试。", "running|stop|That did not go through. Try again."]));
       writeFileSync(join(into!, `${scene}.png`), await browser.shot());
     }
   } finally {
     await browser.close();
     await new Promise((done) => server.close(done));
   }
-}, 120_000);
+}, 180_000);

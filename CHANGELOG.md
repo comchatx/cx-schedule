@@ -4,6 +4,7 @@
 
 - The page lists the background commands `@comchatx/cx-background` writes in the tab, under the scheduled tasks, as the signed sheet draws them: the heading 后台命令 / Background commands with the count; each command as cx wrote it, its start with its mark (running, done, failed, stopped), and how long. ■ stops a running one after a question, by pi-background's own `/bg kill`; × removes an ended one, by cx-background's own `/cx-background remove`. With no command card the list is not drawn.
 - While a key's command is out, Delete, Move to organisation board and a command's × show the page's ring and take no second press.
+- A command's ■ and × wait on its card, not on pi's answer: the row shows the ring until a read finds the card ended (■) or gone (×), then draws and says what the card holds; after 10 s with the card unchanged, the row is as it was and the page says 「没有成功，请重试。」.
 - The page names its language as it loads: an English page no longer first declares Chinese.
 
 ## 0.8.1

@@ -704,7 +704,7 @@ it("no commands list and no heading for it without a command card; a file it can
   expect(p.document.querySelectorAll('[data-kind="command"]')).toHaveLength(0);
 });
 
-it("■ asks the signed question first; 取消 and Escape keep it running; 停止 calls pi-background's own /bg kill and the row reads stopped until its card says so", async () => {
+it("■ asks the signed question first; 取消 and Escape keep it running; 停止 calls pi-background's own /bg kill, the ring stands until the card ends, then ⊖, × and 已停止", async () => {
   const [file, text] = command(7, "bg3", at(3, 9, 48));
   const p = page([], "zh", { [file]: text });
   await settle();
@@ -731,19 +731,68 @@ it("■ asks the signed question first; 取消 and Escape keep it running; 停�
   await settle();
   expect(p.called).toEqual(["bg kill bg3"]);
   expect(p.synced).toEqual([]);
-  // At the press, as the sheet draws it: stopped, its start and how long, × under the keyboard.
-  expect(commandRows(p.document)).toEqual([["python3 bg3.py", "stopped", ["09:48", "12 分钟"], ["stopped"], ["remove"]]]);
-  expect(p.document.activeElement).toBe(p.document.getElementById(file)!.querySelector('[data-act="remove"]'));
-  expect(await p.said()).toBe("已停止");
+  // While the kill is out the row is as its card says, running: the ring in ■'s place, no ×, nothing said.
+  const ringed = () => p.document.getElementById(file)!.querySelector('[data-act="stop"] .hc-spin') !== null;
+  expect(commandRows(p.document)).toEqual([["python3 bg3.py", "running", ["09:48", "12 分钟"], ["now"], ["stop"]]]);
+  expect(ringed()).toBe(true);
+  expect(p.document.activeElement).toBe(p.document.getElementById(file)!.querySelector('[data-act="stop"]'));
+  expect(await p.said()).toBe("");
   out[0]!.resolve("handled");
   await settle();
-  // cx-background has not yet written the end: the row still reads stopped.
-  expect(commandRows(p.document)[0]![1]).toBe("stopped");
+  // Handled, and cx-background has not yet written the end: still running, the ring standing.
+  expect(commandRows(p.document)[0]![1]).toBe("running");
+  expect(ringed()).toBe(true);
   await p.hear("files");
-  expect(commandRows(p.document)[0]![1]).toBe("stopped");
+  expect(commandRows(p.document)[0]![1]).toBe("running");
+  expect(await p.said()).toBe("");
+  // The card ends: ⊖, × under the keyboard, and the page says so.
   p.store.set(file, { text: command(7, "bg3", at(3, 9, 48), { status: "killed", end: at(3, 9, 59) })[1], modified: 2 });
   await p.hear("files");
   expect(commandRows(p.document)).toEqual([["python3 bg3.py", "stopped", ["09:48", "11 分钟"], ["stopped"], ["remove"]]]);
+  expect(p.document.activeElement).toBe(p.document.getElementById(file)!.querySelector('[data-act="remove"]'));
+  expect(await p.said()).toBe("已停止");
+});
+
+it("a handled ■ whose card still says running is not stopped: no 已停止, no ×; after 10 s ■ returns and the page says main's line", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  vi.setSystemTime(new Date(2026, 11, 3, 10, 0));
+  const tick = async (ms = 0) => { for (let n = 0; n < 20; n++) await vi.advanceTimersByTimeAsync(n === 0 ? ms : 0); };
+  const [file, text] = command(7, "bg3", at(3, 9, 48));
+  const p = page([], "zh", { [file]: text });
+  await tick();
+  const press = (act: string) => (p.document.getElementById(file)!.querySelector(`[data-act="${act}"]`) as unknown as { click(): void }).click();
+  const said = () => p.document.getElementById("said")!.textContent;
+  // pi-background answers a kill for a job it no longer has with a warning: the platform hands that back as handled.
+  press("stop");
+  await tick();
+  press("stop-yes");
+  await tick(100);
+  expect(p.called).toEqual(["bg kill bg3"]);
+  // The board says the files changed, and the card still says running. (`hear` waits on real timers, which this case fakes.)
+  void p.hear("files");
+  await tick(9_000);
+  expect(commandRows(p.document)).toEqual([["python3 bg3.py", "running", ["09:48", "12 分钟"], ["now"], ["stop"]]]);
+  expect(p.document.getElementById(file)!.querySelector('[data-act="stop"] .hc-spin')).not.toBeNull();
+  expect(p.document.querySelector('[data-act="remove"]')).toBeNull();
+  expect(said()).not.toBe("已停止");
+  await tick(1_100);
+  expect(commandRows(p.document)).toEqual([["python3 bg3.py", "running", ["09:48", "12 分钟"], ["now"], ["stop"]]]);
+  expect(p.document.getElementById(file)!.querySelector('[data-act="stop"] .hc-spin')).toBeNull();
+  expect(p.document.activeElement).toBe(p.document.getElementById(file)!.querySelector('[data-act="stop"]'));
+  expect(said()).toBe("没有成功，请重试。");
+});
+
+it("a handled × whose file is still listed keeps the row with the ring; it goes when a read no longer finds the file", async () => {
+  const [one, oneText] = command(7, "bg2", at(3, 9, 0), { status: "exited", exit: 0, end: at(3, 9, 6) });
+  const p = page([], "zh", { [one]: oneText });
+  await settle();
+  (p.document.getElementById(one)!.querySelector('[data-act="remove"]') as unknown as { click(): void }).click();
+  await settle();
+  expect(p.called).toEqual([`cx-background remove 7-bg2-${Date.parse(at(3, 9, 0))}`]);
+  expect(p.document.getElementById(one)!.querySelector('[data-act="remove"] .hc-spin')).not.toBeNull();
+  p.store.delete(one);
+  await p.hear("files");
+  expect(p.document.getElementById(one)).toBeNull();
 });
 
 it("a refused ■ leaves the command running, ■ back under the keyboard, and says main's line", async () => {
@@ -828,15 +877,22 @@ it("a key whose command is out shows the page's ring and takes no second press: 
   await settle();
   press(file, "stop-yes");
   await settle();
-  expect(waiting(file, "remove")).toEqual([true, "true"]);
-  press(file, "remove");
+  expect(waiting(file, "stop")).toEqual([true, "true"]);
+  expect(key(file, "stop").querySelector("svg")).toBeNull();
+  press(file, "stop");
   await settle();
+  expect(p.document.getElementById(file)!.querySelector(".hc-ask")).toBeNull();
+  expect(p.document.getElementById(file)!.querySelector('[data-act="remove"]')).toBeNull();
   press(ended, "remove");
   await settle();
   expect(waiting(ended, "remove")).toEqual([true, "true"]);
   expect(p.called).toEqual(["cron delete one", "cx-schedule move two", "bg kill bg3", `cx-background remove 7-bg2-${Date.parse(at(3, 9, 0))}`]);
   out[2]!.resolve("handled");
   await settle();
+  // Handled, the card still running: the ring stands.
+  expect(waiting(file, "stop")).toEqual([true, "true"]);
+  p.store.set(file, { text: command(7, "bg3", at(3, 9, 48), { status: "killed", end: at(3, 9, 59) })[1], modified: 2 });
+  await p.hear("files");
   expect(waiting(file, "remove")).toEqual([false, null]);
   expect(commandRows(p.document).find((one) => one[0] === "python3 bg3.py")![1]).toBe("stopped");
 });
