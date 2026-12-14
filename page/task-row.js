@@ -7,7 +7,7 @@
  *
  * `host`: `h(tag, attrs, ...children)` and `icon(...paths)`, the page's own builders; `zh()`; `state`, the page's sets and maps by a card's
  * file (`asking`, `open`, `every`, `calling`, `settling`); `keyed()`, whether the board lets the page call a command; `press(one, press)`,
- * the page's press, answering true once answered and the row read again; `card(file)`, the task as last read, undefined once gone; `draw()`; `focusOn(one, selector)`; `say(words)`; `page`, the element the rows stand in;
+ * the page's press, answering, granted or not, once the row has been read again after its answer; `card(file)`, the task as last read, undefined once gone; `draw()`; `focusOn(one, selector)`; `say(words)`; `page`, the element the rows stand in;
  * `context()`, the board's context; `fit`: "page" for the 后台任务 page's row, "card" for a helper's card (the facts across the row under
  * the name and its keys, the name in two lines, designer correction 8). On a card: `prefix`, put before each key's `data-act`; `level`,
  * the name's heading; `within(one)`, the element the row's block stands in, and `none(one)`, where the keyboard goes once the block's
@@ -392,12 +392,12 @@
     };
 
     /**
-     * A row's presses, kept in the order pressed and sent one at a time: the next once the answer to the one before has landed and the
-     * row has been read again (`host.press` answers then). The page does not choose which press matters. Two reductions only: switch
-     * presses waiting side by side fold into the last of them, which is not sent where the task, as read, already stands so (off, on and
-     * off before the first answer sends the off alone); and a press refused, or a read that no longer has the task (deleted, moved, or
-     * gone from another place), drops the rest of that row's presses, nothing sent for them. Each row's presses are its own. The promise is
-     * the press's own answer, false where it was folded, dropped or not sent.
+     * A row's presses, kept in the order pressed and sent one at a time: the next once the answer to the one before, granted or refused,
+     * has landed and the row has been read again (`host.press` answers then). The task as that read finds it decides: a switch press is
+     * sent only where the task does not already stand so, and switch presses waiting side by side fold into the last of them (off, on and
+     * off before the first answer sends the off alone). A read that no longer has the task (deleted, moved, or gone from another place)
+     * drops the rest of that row's presses, nothing sent for them. Each row's presses are its own. The promise is the press's own answer,
+     * false where it was folded, dropped or not sent.
      */
     const queues = new Map();
     const SWITCH = new Set(["on", "off"]);
@@ -412,20 +412,12 @@
     });
     const pump = async (file, queue) => {
       queue.out = true;
-      // What the task stands at: as read at the first press, then as each switch press answered left it. A copy of the task read again may
-      // lag its answer (the 帮手 card's copy is written by another package after the scheduler's), so the read says only whether it is there.
-      let stands;
       while (queue.list.length > 0) {
         const next = queue.list.shift();
         const task = host.card(file);
         if (task === undefined) { next.done(false); for (const left of queue.list.splice(0)) left.done(false); break; }
-        stands ??= task.enabled ? "on" : "off";
-        if (SWITCH.has(next.press) && stands === next.press) { next.done(false); continue; }
-        const answered = await host.press(task, next.press);
-        next.done(answered);
-        if (answered && SWITCH.has(next.press)) stands = next.press;
-        // A task deleted or moved off this board is no task to send the rest for.
-        if (!answered || next.press === "delete" || next.press === "move") { for (const left of queue.list.splice(0)) left.done(false); break; }
+        if (SWITCH.has(next.press) && (task.enabled ? "on" : "off") === next.press) { next.done(false); continue; }
+        next.done(await host.press(task, next.press));
       }
       queue.out = false;
       queues.delete(file);
