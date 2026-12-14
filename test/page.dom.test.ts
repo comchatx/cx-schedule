@@ -222,40 +222,39 @@ it("▶ calls the scheduler's own /cron run with the task's id and turns while p
   expect(p.written).toEqual([]);
 });
 
-it("keeps a task switched off by the pointer in its place while the pointer stays on the rows, so a second press there is the same task's", async () => {
+it("keeps each task where it stood when the page opened, switched off or on by the pointer or the keyboard, and puts one that comes among them by its time", async () => {
   const p = page([card("a", { next: at(4, 8, 0) }), card("b", { next: at(4, 9, 0) }), card("c", { next: at(4, 10, 0) })]);
   await settle();
   const order = () => [...p.document.querySelectorAll(".tk-row")].map((one) => one.id);
   const pointer = (id: string) => p.key(id, "switch")!.dispatchEvent(new p.window.MouseEvent("click", { bubbles: true, detail: 1 }));
   pointer("a");
   await settle();
-  // The package writes the task off, and the page reads it again: the row stays first while the pointer is on the rows.
   const { next: _next, ...off } = card("a", { enabled: false });
   await p.change(off);
+  // The pointer going elsewhere moves nothing.
+  p.document.body.dispatchEvent(new p.window.PointerEvent("pointerover", { bubbles: true }));
   expect([order(), p.key("a", "switch")!.getAttribute("aria-checked")]).toEqual([["schedule-a.md", "schedule-b.md", "schedule-c.md"], "false"]);
   // A second press at the same place turns the same task back on.
   (p.document.querySelectorAll('.tk-row [data-act="switch"]')[0] as unknown as { dispatchEvent(event: unknown): boolean }).dispatchEvent(new p.window.MouseEvent("click", { bubbles: true, detail: 1 }));
   await settle();
   expect(p.called).toEqual(["cron disable a", "cron enable a"]);
   await p.change(card("a", { next: at(4, 8, 0) }));
-  pointer("b");
+  // By the keyboard too, the keyboard staying on it.
+  p.key("b", "switch")!.click();
   await settle();
   const { next: _later, ...bOff } = card("b", { enabled: false });
   await p.change(bOff);
-  expect(order()).toEqual(["schedule-a.md", "schedule-b.md", "schedule-c.md"]);
-  // The pointer goes elsewhere on the page: the task off sorts to the end.
-  p.document.body.dispatchEvent(new p.window.PointerEvent("pointerover", { bubbles: true }));
-  expect(order()).toEqual(["schedule-a.md", "schedule-c.md", "schedule-b.md"]);
+  expect([order(), p.document.activeElement]).toEqual([["schedule-a.md", "schedule-b.md", "schedule-c.md"], p.key("b", "switch")]);
+  // A task that comes takes its place by the order among the rows as they stand: before the first that sorts after it, here b, now off.
+  await p.change(card("d", { next: at(4, 9, 30) }));
+  expect(order()).toEqual(["schedule-a.md", "schedule-d.md", "schedule-b.md", "schedule-c.md"]);
 });
 
-it("moves a task switched off by the keyboard to the end at once, the keyboard with it", async () => {
-  const p = page([card("a", { next: at(4, 8, 0) }), card("b", { next: at(4, 9, 0) })]);
-  await settle();
-  p.key("a", "switch")!.click();
-  await settle();
+it("sorts the tasks anew, the ones off after the rest, when the page is opened", async () => {
   const { next: _next, ...off } = card("a", { enabled: false });
-  await p.change(off);
-  expect([[...p.document.querySelectorAll(".tk-row")].map((one) => one.id), p.document.activeElement]).toEqual([["schedule-b.md", "schedule-a.md"], p.key("a", "switch")]);
+  const p = page([off, card("b", { next: at(4, 9, 0) }), card("c", { next: at(4, 8, 0) })]);
+  await settle();
+  expect([...p.document.querySelectorAll(".tk-row")].map((one) => one.id)).toEqual(["schedule-c.md", "schedule-b.md", "schedule-a.md"]);
 });
 
 it("the switch calls /cron disable and enable, by a press and by Space, the keyboard left on it, and a held Space calls nothing", async () => {
