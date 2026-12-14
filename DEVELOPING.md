@@ -87,6 +87,7 @@ A task whose prompt's first line is `helper: <agent>` runs in that helper, the r
   - `{ "state": "not-started", "at" }`: cx-subagents dropped it (pi-subagents refused it, or its status could not be read), and told cx.
   - No `helper`: nothing was heard in this conversation since its start, or the task names no helper. What was heard is kept in memory, and goes at a reload, as the line itself does.
   - ▶ on a named task whose helper is busy puts that run in the same line, and the card says so the same way.
+- **A run waiting in its helper's line, on the page.** Where a named task's card says `helper` `waiting`, its newest run, the one the card's `runs` holds as at work since `since`, is drawn queued: 「上次」 reads 「{since} 排队中」 / "Queued · {time}" behind the dashed ring, the same words and mark as the helper card's row, and heads the expanded runs; the row has no ▶ until the helper takes the run (`running`), and no outline. ▶ pressed while the helper is busy draws the row at work until the read after the card says `waiting`. A card with no `helper`, or a task with no helper named, is drawn as before.
 - **A time missed** while cx's computer is off or the conversation is closed is not run later: the scheduler goes on from its next time.
 
 ## What the seller meets, as facts

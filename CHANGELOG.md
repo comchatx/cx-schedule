@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1
+
+- A named task's run waiting in its busy helper's line reads 「{time} 排队中」 / "Queued · {time}" behind the dashed ring in 「上次」, and heads the expanded runs; the row has no ▶ until the helper takes it. It was drawn at work.
+- Under reduced motion the page's ring stands; it turned slower.
+
 ## 0.9.0
 
 - A task whose prompt's first line is `helper: <agent>` runs in that helper, the rest its task: the run goes to `@comchatx/cx-subagents` on the session's bus, with the task's id as its key, and no turn of cx's. A run that meets its helper busy waits in cx-subagents' line. Without cx-subagents it goes to cx as any run. The run's end wakes cx once, as any helper's does.

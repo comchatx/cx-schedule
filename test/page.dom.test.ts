@@ -172,7 +172,7 @@ it("the reviewer's projection: a handoff skipped at 13:57 and the helper's end a
   expect(expanded("plain1")[0]).toContain(hm(skipped));
 });
 
-it("a named task's runs are drawn as the card holds them, its helper's: the run at work as running, ended runs done, failed, or 已暂停", async () => {
+it("a named task's runs are drawn as the card holds them, its helper's: the run waiting in its helper's line as queued, ended runs done, failed, or 已暂停", async () => {
   const handed = at(3, 9, 0);
   const named = (id: string, helper: Card["helper"], runs: Card["runs"]) => card(id, { name: id, runner: "buy-box", last: { status: "success", at: handed }, runs, ...(helper === undefined ? {} : { helper }) });
   const before = { status: "success" as const, at: at(3, 8, 1) };
@@ -188,11 +188,11 @@ it("a named task's runs are drawn as the card holds them, its helper's: the run 
   for (const id of ["waits", "ended", "halted", "held"]) open(id);
   await settle();
   expect(["waits", "ended", "halted", "held"].map((id) => lines(id))).toEqual([
-    [["now", "09:00 正在运行"], ["done", "08:01 已完成"]], [["done", "09:02 已完成"], ["done", "08:01 已完成"]],
+    [["queued", "09:00 排队中"], ["done", "08:01 已完成"]], [["done", "09:02 已完成"], ["done", "08:01 已完成"]],
     [["failed", "09:03 失败"], ["done", "08:01 已完成"]], [["todo", "09:04 已暂停"], ["done", "08:01 已完成"]],
   ]);
   const facts = (id: string) => [p.row(id).getAttribute("data-state"), [...p.row(id).querySelectorAll(".tk-facts .tk-mark")].map((mark) => mark.getAttribute("data-step"))];
-  expect([facts("waits"), facts("halted"), facts("held")]).toEqual([["running", ["now", "todo"]], ["failed", ["failed", "todo"]], ["waiting", ["todo"]]]);
+  expect([facts("waits"), facts("halted"), facts("held")]).toEqual([["queued", ["queued", "todo"]], ["failed", ["failed", "todo"]], ["waiting", ["todo"]]]);
 });
 
 it("▶ calls the scheduler's own /cron run with the task's id and turns while pi has it; handled, the package's sync, then the row as the tab reads it, and the card says the rest", async () => {
@@ -715,4 +715,49 @@ it("a maker with no display name is named by the mark's letter, in both language
     const blank = p.row("blank").querySelector(".tk-person")!;
     expect(blank.getAttribute("aria-label")).toBe(locale === "zh" ? "由 B 创建" : "Created by B");
   }
+});
+
+it("a run waiting in its busy helper's line reads 「{time} 排队中」 behind the dashed ring in 「上次」, with no ▶ until the helper takes it", async () => {
+  const handed = at(3, 9, 19);
+  const before = { status: "success" as const, at: at(3, 8, 23) };
+  const waiting = card("guard", { name: "检查 Buy Box", runner: "buy-box", helper: { state: "waiting", since: handed }, runs: [before, { status: "running", at: handed }], next: at(3, 10, 19) });
+  const p = page([waiting]);
+  await settle();
+  expect(p.row("guard").getAttribute("data-state")).toBe("queued");
+  expect([...p.row("guard").querySelectorAll(".tk-facts .tk-fact")].map((one) => [one.getAttribute("data-step"), one.querySelector("span[dir]")?.textContent])).toEqual([
+    ["queued", "09:19 排队中"], ["todo", "10:19"],
+  ]);
+  expect(p.row("guard").querySelector('[data-act="run"]')).toBeNull();
+  expect(p.row("guard").querySelector('[data-act="switch"]')?.getAttribute("aria-checked")).toBe("true");
+  expect(p.row("guard").querySelector(".hc-spin")).toBeNull();
+  // The helper takes it: at work, as before.
+  await p.change(card("guard", { name: "检查 Buy Box", runner: "buy-box", helper: { state: "running", started: at(3, 9, 40) }, runs: [before, { status: "running", at: at(3, 9, 40) }], next: at(3, 10, 19) }));
+  expect(p.row("guard").getAttribute("data-state")).toBe("running");
+  expect(p.row("guard").querySelector('.tk-facts .tk-fact[data-step="now"] span[dir]')?.textContent).toBe("09:40");
+  // It ends: ▶ is back.
+  await p.change(card("guard", { name: "检查 Buy Box", runner: "buy-box", helper: { state: "done", started: at(3, 9, 40), ended: at(3, 9, 42) }, runs: [before, { status: "success", at: at(3, 9, 42) }], next: at(3, 10, 19) }));
+  expect(p.row("guard").getAttribute("data-state")).toBe("waiting");
+  expect(p.row("guard").querySelector('[data-act="run"]')).not.toBeNull();
+});
+
+it("in English a queued run reads \"Queued · {time}\", in 「上次」 and at the head of the runs", async () => {
+  const handed = at(3, 9, 19);
+  const p = page([card("guard", { name: "Buy Box check", runner: "buy-box", helper: { state: "waiting", since: handed }, runs: [{ status: "success", at: at(3, 8, 23) }, { status: "running", at: handed }] })], "en");
+  await settle();
+  expect(p.row("guard").querySelector('.tk-facts .tk-fact[data-step="queued"] span[dir]')?.textContent).toBe("Queued · 09:19");
+  (p.row("guard").querySelector('[data-act="runs"]') as unknown as { click(): void }).click();
+  await settle();
+  expect([...p.row("guard").querySelectorAll(".tk-runs > li")].map((one) => one.textContent)).toEqual(["Queued · 09:19", "Done · 08:23"]);
+});
+
+it("a record with no helper, or a plain task, is drawn as before: no 排队中", async () => {
+  const p = page([card("plain", { name: "价格检查", last: { status: "running", at: at(3, 9, 50) } }), card("named", { name: "守护", runner: "buy-box", runs: [{ status: "running", at: at(3, 9, 50) }] })]);
+  await settle();
+  expect([p.row("plain").getAttribute("data-state"), p.row("named").getAttribute("data-state")]).toEqual(["running", "running"]);
+  expect(p.document.querySelector('[data-step="queued"]')).toBeNull();
+});
+
+it("under reduced motion the ring stands", () => {
+  const html = readFileSync(join(ROOT, "page", "tasks.html"), "utf8");
+  expect(html).toContain("@media (prefers-reduced-motion: reduce) { .hc-spin { animation: none; } }");
 });
