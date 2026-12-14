@@ -2,7 +2,7 @@
 
 ## 0.10.1
 
-- A press on a task's switch, ▶ or × while an earlier press of the same task is still being answered is no longer lost: the latest is remembered and sent once the answer lands, the row drawn as the seller asked meanwhile. Switched off and on again before the first answer, a task ends on; a press the board refuses drops what was pressed behind it. The 帮手 card's rows, drawn by the same module, do the same.
+- A press on a task's switch, ▶ or × while an earlier press of the same task is still being answered is no longer lost: each row keeps its presses in the order pressed and sends them one at a time, each once the one before is answered and the row read again. Switched off and on and then run before the first answer, a task is turned off, on and run, in that order. Switch presses waiting side by side count as the last of them, and nothing is sent where the task already stands so; a press refused, or a task gone meanwhile, drops the rest of that row's presses. Each row's presses are its own. The 帮手 card's rows, drawn by the same module, do the same.
 
 ## 0.10.0
 
