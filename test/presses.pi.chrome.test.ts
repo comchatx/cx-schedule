@@ -18,7 +18,9 @@ const LONG = 180_000;
  */
 type Script = { readonly cron?: "late" | "refuse"; readonly sync?: "throw" };
 
+type Browser = Awaited<ReturnType<typeof chrome>>;
 let pi: Awaited<ReturnType<typeof box>>;
+let browser: Browser | undefined;
 let server: Server;
 let address = "";
 let script: Script = {};
@@ -85,6 +87,8 @@ async function command(name: string, args: string): Promise<unknown> {
 beforeEach(async () => {
   script = {};
   called = [];
+  // Chrome is started before the box, which gives the process a home of its own that Chrome does not start in.
+  browser = at === undefined ? undefined : await chrome(at, 384, 600);
   pi = await box([boardCards]);
   const html = readFileSync(new URL("../page/tasks.html", import.meta.url), "utf8").replace('<body class="kit">', `<body class="kit">${bridge}${kit}`);
   server = createServer((request, response) => {
@@ -103,6 +107,7 @@ beforeEach(async () => {
   address = typeof where === "object" && where !== null ? `http://127.0.0.1:${String(where.port)}/` : "";
 });
 afterEach(async () => {
+  await browser?.close();
   await new Promise((done) => server.close(done));
   await pi.close();
 });
@@ -124,7 +129,6 @@ function stands(id: string): boolean | undefined {
   return tasks.find((one) => one.id === id)?.enabled;
 }
 
-type Browser = Awaited<ReturnType<typeof chrome>>;
 async function press(browser: Browser, file: string, act: string): Promise<void> {
   const point = await browser.evaluate<{ x: number; y: number } | null>(`(() => {
     const box = document.querySelector('[id="${file}"] [data-act="${act}"]')?.getBoundingClientRect();
@@ -150,18 +154,14 @@ const row = (browser: Browser, file: string) => browser.evaluate<{ on: string | 
 /** Task A's switch pressed off, then pressed on four seconds later while the off is out; `meanwhile` runs between. */
 async function offThenOn(meanwhile: (id: string) => Promise<void> = async () => {}) {
   const { id, file } = await made();
-  const browser = await chrome(at!, 384, 600);
-  try {
-    await browser.open(address);
-    await until(() => (out === 0 ? true : undefined), "nothing out");
-    await pause(1000);
-    await press(browser, file, "switch");
-    await pause(4000);
-    await press(browser, file, "switch");
-    await meanwhile(id);
-    await quiet();
-    return { ...await row(browser, file), cron: called.filter((one) => one.startsWith("cron ")).map((one) => one.replace(id, "A")), file: stands(id) };
-  } finally { await browser.close(); }
+  await browser!.open(address);
+  await pause(1000);
+  await press(browser!, file, "switch");
+  await pause(4000);
+  await press(browser!, file, "switch");
+  await meanwhile(id);
+  await quiet();
+  return { ...await row(browser!, file), cron: called.filter((one) => one.startsWith("cron ")).map((one) => one.replace(id, "A")), file: stands(id) };
 }
 
 it.skipIf(at === undefined)("sends the on pressed while the off is out where the off's sync is refused, the task ending on with its next run", async () => {
