@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-schedule",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Lets cx do things for you at the times you set.",
   "license": "MIT",
   "author": "ComChatX",
@@ -91,7 +91,8 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "rig": "node test/rig/serve.ts 9612"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*"
@@ -99,6 +100,7 @@
   "devDependencies": {
     "@amaster.ai/pi-task-scheduler": "0.1.45",
     "@comchatx/cx-background": "0.2.0",
+    "@comchatx/cx-board": "0.7.2",
     "@earendil-works/pi-coding-agent": "1.7.0",
     "@types/node": "26.2.0",
     "happy-dom": "21.0.4",
