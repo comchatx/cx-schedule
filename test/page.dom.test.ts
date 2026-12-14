@@ -667,7 +667,7 @@ it("answered, a press draws the row as its card now stands, with no word from th
   expect(p.row("one").querySelector(".tk-end")).toBeNull();
 });
 
-it("answered, a switched-off row is never drawn on while the read after the answer is out: it stays pressed, its keys still, until that read draws the card", async () => {
+it("answered, a switched-off row is never drawn on while the read after the answer is out; a press then is drawn as asked and sent once the read lands", async () => {
   const on = card("one", { name: "每分钟回复 OK", schedule: { type: "interval", expr: "1m" }, next: at(3, 10, 1) });
   const p = page([on]);
   await settle();
@@ -687,15 +687,11 @@ it("answered, a switched-off row is never drawn on while the read after the answ
     expect(p.key("one", "run")).toBeNull();
     expect(p.row("one").querySelector(".tk-end")).toBeNull();
   }
-  p.key("one", "switch")!.click();
-  await settle();
-  expect(p.called).toEqual(["cron disable one"]);
-  release();
-  await settle();
-  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
-  expect(p.key("one", "run")).toBeNull();
   p.answer.next = () => Promise.resolve("handled");
   p.key("one", "switch")!.click();
+  await settle();
+  expect([p.called, p.key("one", "switch")!.getAttribute("aria-checked")]).toEqual([["cron disable one"], "true"]);
+  release();
   await settle();
   expect(p.called).toEqual(["cron disable one", "cron enable one"]);
 });

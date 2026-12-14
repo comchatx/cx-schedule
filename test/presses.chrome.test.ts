@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
+import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { chrome, chromeAt } from "./chrome.js";
 
@@ -43,11 +44,14 @@ const bridge = (enabled: boolean, refuse: boolean) => `<script>
 
 let server: Server;
 let address = "";
+/** The board's kit, which every page is handed and which gives ▶ and × their size. */
+const KIT = join(import.meta.dirname, "..", "node_modules", "@comchatx", "cx-board", "kit");
+const kit = `<style>${readFileSync(join(KIT, "kit.css"), "utf8")}</style><script>${readFileSync(join(KIT, "kit.js"), "utf8")}</script>`;
 beforeAll(async () => {
   const html = readFileSync(new URL("../page/tasks.html", import.meta.url), "utf8");
   server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://presses.invalid");
-    const page = html.replace('<body class="kit">', `<body class="kit">${bridge(url.searchParams.get("on") !== "0", url.searchParams.has("refuse"))}`);
+    const page = html.replace('<body class="kit">', `<body class="kit">${bridge(url.searchParams.get("on") !== "0", url.searchParams.has("refuse"))}${kit}`);
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(page);
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
