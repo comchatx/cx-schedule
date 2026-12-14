@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.0
+
+- The rows keep the places they had when the page was opened: a task switched off or on, by the pointer or the keyboard, stays where it is while the page is open, so a second press at the same place is the same task's. A task that comes is put after them. A row whose switch was pressed keeps its height until the page is next opened, so the rows under it do not rise.
+- A task whose prompt's first line is `helper: <agent>` runs in that helper, the rest its task: the run goes to `@comchatx/cx-subagents` on the session's bus, with the task's id as its key, and no turn of cx's. A run that meets its helper busy waits in cx-subagents' line. Without cx-subagents it goes to cx as any run. The run's end wakes cx once, as any helper's does.
+- Each card carries `runner`, the helper's agent or `cx`, and for a task run in a named helper `helper`: `waiting` since it came due, `running` since its start, its run's end with its start and end, or `not-started`, as cx-subagents says it under the task's id. The scheduler's `last` says only that the run was handed over. The page draws a waiting or working run as a run not yet ended, not ✓, in the row and in the newest of its runs; at the helper's end ✓, or failed where it failed or was stopped; a paused run with no last result in the row and 已暂停 in its runs; all in the looks the page already has. It draws no runner yet. A task with no name is named by its task's first line, not by the helper line.
+- A task whose last run in its helper has not finished is not started again; the README says so in one line. A named task's runs on its card are its helper's: the runs it ended and the one at work, read back from the cards at each start. The scheduler's records of such a task, which say only that a run was handed over, are not drawn: its card carries no `last` of the scheduler's, and its row is drawn from its helper's runs, after a reload too.
+- `comchatx.builds` names `@comchatx/cx-subagents` as optional.
+- A scheduled task's row is one module, `page/task-row.js`, filled into the page's script by `npm run fill` and shipped with `scripts/fill-task-row.mjs`; cx Helpers draws a helper's 定时任务 with the same module, fitted to its card, and reads a card's id and runner with `readCard`. The page draws as before.
+- DEVELOPING says what the seller meets: the scheduler's English notices, a run dropped while the chat is held, and a missed time not run later.
+- The tests run on pi 1.8.0.
+- A named task's run waiting in its busy helper's line reads 「{time} 排队中」 / "Queued · {time}" behind the dashed ring in 「上次」, and heads the expanded runs; the row has no ▶ until the helper takes it. It was drawn at work.
+- Under reduced motion the page's ring stands; it turned slower.
+- Until its first read of the tab answers, the page draws a row's shape, breathing, with 正在加载 / Loading for a screen reader, never the empty line 后台任务会显示在这里。.
+
 ## 0.8.2
 
 - The page lists the background commands `@comchatx/cx-background` writes in the tab, under the scheduled tasks, as the signed sheet draws them: the heading 后台命令 / Background commands with the count; each command as cx wrote it, its start with its mark (running, done, failed, stopped), and how long. ■ stops a running one after a question, by pi-background's own `/bg kill`; × removes an ended one, by cx-background's own `/cx-background remove`. With no command card the list is not drawn.

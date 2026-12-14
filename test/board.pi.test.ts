@@ -26,7 +26,7 @@ it("a task cx makes shows as its card, and the keys' words are the scheduler's o
   const pi = await box([boardCards]);
   try {
     const [file, card, id] = await withTask(pi);
-    expect(card).toMatch(/^---\nkind: "task"\ntype: "schedule"\nid: "[0-9a-f-]{36}"\nname: "Price check"\nschedule: \{"type":"cron","expr":"30 8 \* \* 1-5"\}\nenabled: true\nnext: "[^"]+"\nruns: \[\]\n---\n$/);
+    expect(card).toMatch(/^---\nkind: "task"\ntype: "schedule"\nid: "[0-9a-f-]{36}"\nname: "Price check"\nschedule: \{"type":"cron","expr":"30 8 \* \* 1-5"\}\nenabled: true\nrunner: "cx"\nnext: "[^"]+"\nruns: \[\]\n---\n$/);
     const calls = pi.faux.state.callCount;
 
     expect(await call(pi, `disable ${id}`)).toBe("handled");

@@ -40,8 +40,8 @@ it("is @comchatx/cx-schedule, and its skill says how it installs, that it needs 
   expect(body).toContain("a `once` task whose time passed is turned off and marked `error`, \"is in the past\".");
 });
 
-it("names the scheduler as required for the Plugins page and carries no copy of it, needing only its settings reader, pinned to the scheduler's", () => {
-  expect(manifest()["comchatx"]["builds"]).toEqual([SCHEDULER]);
+it("names the scheduler as required and the helpers plugin as optional for the Plugins page and carries no copy of it, needing only its settings reader, pinned to the scheduler's", () => {
+  expect(manifest()["comchatx"]["builds"]).toEqual([SCHEDULER, { on: "@comchatx/cx-subagents", need: "optional" }]);
   const scheduler = JSON.parse(readFileSync(join(ROOT, "node_modules", SCHEDULER, "package.json"), "utf8")) as { version: string; dependencies: Record<string, string> };
   expect(manifest()["devDependencies"][SCHEDULER]).toBe(scheduler.version);
   expect(manifest()["dependencies"]).toEqual({ "@amaster.ai/pi-shared": scheduler.dependencies["@amaster.ai/pi-shared"] });
@@ -51,7 +51,7 @@ it("names the scheduler as required for the Plugins page and carries no copy of 
   const out = scratch();
   const answer = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--pack-destination", out], { cwd: ROOT, encoding: "utf8" })) as { files: { path: string }[] }[] | Record<string, { files: { path: string }[] }>;
   const [packed] = Array.isArray(answer) ? answer : Object.values(answer);
-  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/run-notice.ts", "extensions/take-in.ts", "package.json", "page/tasks.html", ...readdirSync(join(ROOT, "prompts")).map((file) => `prompts/${file}`), "skills/cx-schedule/SKILL.md"].sort());
+  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/run-notice.ts", "extensions/take-in.ts", "package.json", "page/task-row.js", "page/tasks.html", "scripts/fill-task-row.mjs", ...readdirSync(join(ROOT, "prompts")).map((file) => `prompts/${file}`), "skills/cx-schedule/SKILL.md"].sort());
 }, 60_000);
 
 it("declares its page for the board's tab background-tasks, 后台任务 / Background tasks, the tab the extension writes its cards in, and the commands its page calls", () => {
@@ -76,4 +76,12 @@ it("the card's name is comchatx.name, the one signed on 2026-11-11", () => {
 it("heads a scheduled run's notice 定时任务, the signed group name, by the type the extension sends it under", () => {
   expect(manifest()["comchatx"]["notices"]).toEqual({ "cx-schedule.run": { zh: "定时任务", en: "Scheduled tasks" } });
   expect(readFileSync(join(ROOT, "extensions", "run-notice.ts"), "utf8")).toContain('export const RUN_TYPE = "cx-schedule.run";');
+});
+
+it("the 后台任务 page's task rows are page/task-row.js, the one copy cx Helpers' card draws too, taken in whole at its marked region", () => {
+  const page = readFileSync(join(ROOT, "page", "tasks.html"), "utf8");
+  const start = "/* task-row.js: from here to its end mark, written by scripts/fill-task-row.mjs */\n";
+  const end = "\n/* task-row.js: end */";
+  expect(readFileSync(join(ROOT, "scripts", "fill-task-row.mjs"), "utf8")).toContain(JSON.stringify(start.trimEnd()));
+  expect(page.slice(page.indexOf(start) + start.length, page.indexOf(end))).toBe(readFileSync(join(ROOT, "page", "task-row.js"), "utf8").trimEnd());
 });
