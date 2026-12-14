@@ -8,9 +8,9 @@ import { cardText, type Card } from "../extensions/board-cards.js";
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const windows: Window[] = [];
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 3, 10, 0)); });
-/** The board's list as a test holds it: `held` waited on before it answers, `refusals` refused first, as a busy box refuses. */
-const listing: { held: Promise<unknown> | undefined; refusals: number } = { held: undefined, refusals: 0 };
-afterEach(async () => { listing.held = undefined; listing.refusals = 0; vi.useRealTimers(); for (const window of windows.splice(0)) await window.happyDOM.close(); });
+/** The board's list as a test holds it: `held` is waited on before it answers. */
+const listing: { held: Promise<unknown> | undefined } = { held: undefined };
+afterEach(async () => { listing.held = undefined; vi.useRealTimers(); for (const window of windows.splice(0)) await window.happyDOM.close(); });
 
 const settle = async (): Promise<void> => { for (let n = 0; n < 20; n++) await new Promise((done) => setTimeout(done, 0)); };
 const at = (day: number, hour: number, minute = 0): string => new Date(2026, 11, day, hour, minute).toISOString();
@@ -43,7 +43,6 @@ function page(files: Card[], locale: "zh" | "en" = "zh", extra: Record<string, s
     context: { locale, ...context },
     on: (name: string, listener: () => void) => { heard.set(name, [...(heard.get(name) ?? []), listener]); },
     list: async () => {
-      if (listing.refusals > 0) { listing.refusals -= 1; throw new Error("busy"); }
       await listing.held;
       return [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length }));
     },
@@ -945,25 +944,3 @@ it("until the tab's first read answers it is drawn loading, with main's 正在�
   expect(p.document.querySelector(".board-empty")?.textContent).toBe("后台任务会显示在这里。");
 });
 
-it("a first read the board refuses is asked again: the tab stays loading, never blank, until the rows come", async () => {
-  listing.refusals = 1;
-  const p = page([card("a", { name: "价格检查" })], "en");
-  await settle();
-  expect(p.document.querySelector(".tk-sk .unseen")?.textContent).toBe("Loading");
-  expect(p.document.querySelectorAll(".tk-row")).toHaveLength(0);
-  await new Promise((done) => setTimeout(done, 2_100));
-  await settle();
-  expect(p.document.querySelector(".tk-sk")).toBeNull();
-  expect(rows(p.document).map((one) => one[0])).toEqual(["价格检查"]);
-});
-
-it("a read refused once rows are drawn keeps them as they were", async () => {
-  const p = page([card("a", { name: "价格检查" })]);
-  await settle();
-  listing.refusals = 1;
-  await p.hear("files");
-  await new Promise((done) => setTimeout(done, 2_100));
-  await settle();
-  expect(rows(p.document).map((one) => one[0])).toEqual(["价格检查"]);
-  expect(listing.refusals).toBe(0);
-});

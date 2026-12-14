@@ -315,8 +315,6 @@
    * streams, so an ordinary stop can land after the retry line; a later read then draws the card's end and ×, with nothing said again.
    */
   const SETTLE_MS = 10_000;
-  /** How long a refused first read waits before it is asked again. */
-  const AGAIN_MS = 2_000;
   /** A key whose command is out, or whose card is waited on, shows the page's ring in place of its mark and takes no second press. */
   const waits = (one, ...presses) => presses.includes(calling.get(one.file)) || presses.includes(settling.get(one.file)?.press);
   const ring = () => h("span", { class: "hc-spin", "aria-hidden": "true" });
@@ -573,8 +571,6 @@
     let listed;
     try { listed = await board.list(); } catch {
       if (mine !== reads) return;
-      // A first read the board refused, the box busy or not yet answering, is asked again: with nothing read, no change would draw the tab.
-      if (!known) setTimeout(() => { if (mine === reads) read(); }, AGAIN_MS);
       const files = settles();
       for (const file of files) cards.delete(file);
       settle(files);

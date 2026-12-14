@@ -3,7 +3,6 @@
 ## 0.8.3
 
 - Until its first read of the tab answers, the page draws a row's shape, breathing, with 正在加载 / Loading for a screen reader, never the empty line 后台任务会显示在这里。.
-- A first read the board refuses is asked again after 2 s, so the tab is no longer left blank until its files next change.
 
 ## 0.8.2
 
