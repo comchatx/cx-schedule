@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.4
+
+- On the organisation's board, a task whose maker is no longer among the members the board names is drawn off, with no ▶ and no switch, whatever its card says; × stays. A maker invited back has their tasks drawn as their cards say again.
+- A list of the tab that cannot be read keeps the 后台任务 page's rows as drawn, each press out still over its card, until a read succeeds: an answered row was dropped and, with none left, the empty line shown.
+
 ## 0.10.3
 
 - Every press on a task's row sends its scheduler command at the press itself, another press of the same row out or not, and no press sends `/cx-schedule sync`: it read the scheduler's file before the command's save and could write the old side back; the cards follow the package's watch of the scheduler's folder. The board refuses a command a page makes more than a few seconds after a press, so a press kept waiting behind a slow answer, or a sync sent after one, was never sent: an on pressed while an off was out was lost, and a ▶ pressed after them was drawn running and never asked. pi runs a row's commands in the order they come. The row is drawn with each press out over its card until the read after its answer, and has no ▶ while a switch press is out: a run asked before the on is saved is skipped by the scheduler. The 后台任务 page reads its tab one read at a time, a read asked meanwhile shared as the one after it: two answers a millisecond apart could set two presses' reads cutting each other off without end, and ▶ never came back. A task being deleted or moved takes no other press. The 帮手 card's rows, drawn by the same module, do the same.
