@@ -21,9 +21,10 @@ export async function until<T>(read: () => T | undefined, what: string): Promise
 
 /**
  * pi with the scheduler and the given extensions; `wrap` stands between the scheduler and pi, as a fixture needs. `packages` are package
- * directories pi loads as it loads an installed package, each by its own `pi.extensions`.
+ * directories pi loads as it loads an installed package, each by its own `pi.extensions`; `before` writes to the scheduler's folder before pi
+ * starts.
  */
-export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], wrap: (pi: ExtensionAPI) => ExtensionAPI = (pi) => pi, member = false, packages: readonly string[] = []) {
+export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], wrap: (pi: ExtensionAPI) => ExtensionAPI = (pi) => pi, member = false, packages: readonly string[] = [], before?: (data: string, sessionId: string) => void) {
   const home = scratch();
   const agentDir = join(home, ".pi", "agent");
   const cwd = join(home, "tenant");
@@ -53,6 +54,8 @@ export async function box(extensions: readonly ((pi: ExtensionAPI) => void)[], w
     "setWidget", "setFooter", "setHeader", "setTitle", "pasteToEditor", "setEditorText", "getEditorText", "editor", "addAutocompleteProvider", "setEditorComponent",
     "getEditorComponent", "getAllThemes", "getTheme", "setTheme", "getToolsExpanded", "setToolsExpanded"];
   const ui = { ...Object.fromEntries(quiet.map((name) => [name, () => undefined])), notify: (words: string, kind?: string) => { notices.push(words); if (kind === "error") errors.push(words); } };
+  // What the tree holds before pi starts, as a computer's earlier life left it.
+  if (before !== undefined) { mkdirSync(data, { recursive: true }); before(data, session.sessionManager.getSessionId()); }
   await session.bindExtensions({ uiContext: ui } as never);
   const tab = join(person, TAB);
   const cards = (): Record<string, string> => { try { return Object.fromEntries(readdirSync(tab).filter((one) => one.endsWith(".md")).map((one) => [one, readFileSync(join(tab, one), "utf8")])); } catch { return {}; } };
