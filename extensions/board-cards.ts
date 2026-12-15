@@ -342,8 +342,8 @@ export function takeInOld(person: string, organisation: string | undefined): voi
 
 /**
  * The board's 后台任务 tab, kept as this conversation's task file stands: at each session start, at each change of the scheduler's
- * directory while the session lasts, and at `/cx-schedule sync`. The page's keys call the scheduler's own command through the board,
- * then `sync`, which answers once the cards stand as the scheduler's file does: the page reads the tab after that answer.
+ * directory while the session lasts, and at `/cx-schedule sync`, which no key calls. The page's keys call the scheduler's own command
+ * through the board, and the page reads the tab after its answer and again when the board says the files changed.
  */
 export function boardCards(pi: ExtensionAPI): void {
   if (process.env[CHILD] === "1") return;

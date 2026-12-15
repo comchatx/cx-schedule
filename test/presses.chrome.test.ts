@@ -33,7 +33,9 @@ const bridge = (enabled: boolean, refuse: boolean, two: boolean) => `<script>
     list: async () => [...files].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })),
     read: async (file) => files.get(file).text,
     write: async (file, text) => { files.set(file, { modified: ++stamp, text }); return { file, modified: stamp, size: text.length }; },
+    // As the platform's page proxy does: a command made with no live press is refused there, "no_press", and never reaches the app.
     command: async (name, args) => {
+      if (navigator.userActivation?.isActive !== true) { (window.refused ??= []).push(name + " " + args); throw new Error("no_press"); }
       window.called.push(name + " " + args);
       window.out++;
       try { await new Promise((done) => setTimeout(done, ${String(HOLD)})); } finally { window.out--; }
@@ -88,10 +90,12 @@ async function quiet(browser: Browser): Promise<void> {
     still = await browser.evaluate<number>("window.out") === 0 ? still + 1 : 0;
   }
 }
-const state = (browser: Browser) => browser.evaluate<{ on: string | null; cron: string[]; row: boolean }>(`({
+const state = (browser: Browser) => browser.evaluate<{ on: string | null; cron: string[]; row: boolean; play: boolean; synced: number }>(`({
   on: document.querySelector('[id="schedule-A.md"] [data-act="switch"]')?.getAttribute("aria-checked") ?? null,
   cron: window.called.filter((one) => one.startsWith("cron ")),
   row: document.querySelector('[id="schedule-A.md"]') !== null,
+  play: document.querySelector('[id="schedule-A.md"] [data-act="run"]') !== null,
+  synced: window.called.filter((one) => one.startsWith("cx-schedule ")).length,
 })`);
 
 async function walk(query: string, steps: (browser: Browser) => Promise<void>, width = 384) {
@@ -108,12 +112,12 @@ async function walk(query: string, steps: (browser: Browser) => Promise<void>, w
 const LONG = 150_000;
 
 for (const width of [384, 288]) {
-  it.skipIf(at === undefined)(`sends off, on and run in the order pressed, the task ending on and run, where ▶ is pressed after the switch is pressed off and on at one point before the first answer comes, at ${String(width)} px`, async () => {
+  it.skipIf(at === undefined)(`draws no ▶ while the switch pressed off and on is out, and ▶ once the on is answered, at ${String(width)} px`, async () => {
     expect(await walk("on=1", async (browser) => {
       const point = await press(browser, "switch");
       await press(browser, "switch", point);
-      await press(browser, "run");
-    }, width)).toEqual({ on: "true", cron: ["cron disable A", "cron enable A", "cron run A"], row: true });
+      expect((await state(browser)).play).toBe(false);
+    }, width)).toEqual({ on: "true", cron: ["cron disable A", "cron enable A"], row: true, play: true, synced: 0 });
   }, LONG);
 }
 
@@ -122,54 +126,55 @@ it.skipIf(at === undefined)("turns a task on again when its switch is pressed of
     const point = await press(browser, "switch");
     await press(browser, "switch", point);
     expect((await state(browser)).on).toBe("true");
-  })).toEqual({ on: "true", cron: ["cron disable A", "cron enable A"], row: true });
+  })).toEqual({ on: "true", cron: ["cron disable A", "cron enable A"], row: true, play: true, synced: 0 });
 }, LONG);
 
-it.skipIf(at === undefined)("sends nothing more where the switch is pressed off, on and off before the first answer comes", async () => {
+it.skipIf(at === undefined)("sends each of off, on and off at its own press before the first answer comes, the task ending off", async () => {
   expect(await walk("on=1", async (browser) => {
     const point = await press(browser, "switch");
     await press(browser, "switch", point);
     await press(browser, "switch", point);
-  })).toEqual({ on: "false", cron: ["cron disable A"], row: true });
+  })).toEqual({ on: "false", cron: ["cron disable A", "cron enable A", "cron disable A"], row: true, play: false, synced: 0 });
 }, LONG);
 
 it.skipIf(at === undefined)("runs a task and then turns it off where ▶ is pressed and then the switch, before the first answer comes", async () => {
   expect(await walk("on=1", async (browser) => {
     await press(browser, "run");
     await press(browser, "switch");
-  })).toEqual({ on: "false", cron: ["cron run A", "cron disable A"], row: true });
+  })).toEqual({ on: "false", cron: ["cron run A", "cron disable A"], row: true, play: false, synced: 0 });
 }, LONG);
 
-it.skipIf(at === undefined)("sends the last switch press behind a press the board refuses where the task as read again does not stand so", async () => {
+it.skipIf(at === undefined)("sends the presses made after a press the board refuses, each at its own press, the task ending as the last asked", async () => {
   expect(await walk("on=1&refuse", async (browser) => {
     const point = await press(browser, "switch");
     await press(browser, "switch", point);
     await press(browser, "switch", point);
-  })).toEqual({ on: "false", cron: ["cron disable A", "cron disable A"], row: true });
+  })).toEqual({ on: "false", cron: ["cron disable A", "cron enable A", "cron disable A"], row: true, play: false, synced: 0 });
 }, LONG);
 
-it.skipIf(at === undefined)("sends nothing more for a task deleted from another place while a press waits behind its first", async () => {
+it.skipIf(at === undefined)("sends each press at its own press, the row gone where its task is deleted from another place meanwhile", async () => {
   expect(await walk("on=1", async (browser) => {
     const point = await press(browser, "switch");
     await press(browser, "switch", point);
-    await press(browser, "run");
     await browser.evaluate("window.drop()");
-  })).toEqual({ on: null, cron: ["cron disable A"], row: false });
+  })).toEqual({ on: null, cron: ["cron disable A", "cron enable A"], row: false, play: false, synced: 0 });
 }, LONG);
 
-it.skipIf(at === undefined)("runs a task whose ▶ is pressed while its switching on is out, once that is answered", async () => {
+it.skipIf(at === undefined)("draws ▶ on a task switched on only once the on is answered, and runs it at ▶'s press then", async () => {
   expect(await walk("on=0", async (browser) => {
     await press(browser, "switch");
+    expect((await state(browser)).play).toBe(false);
+    await quiet(browser);
     await press(browser, "run");
-  })).toEqual({ on: "true", cron: ["cron enable A", "cron run A"], row: true });
+  })).toEqual({ on: "true", cron: ["cron enable A", "cron run A"], row: true, play: true, synced: 0 });
 }, LONG);
 
-it.skipIf(at === undefined)("deletes a task whose × is answered while its switching off is out, once that is answered", async () => {
+it.skipIf(at === undefined)("deletes a task whose 删除 is pressed while its switching off is out, the delete sent at its own press", async () => {
   expect(await walk("on=1", async (browser) => {
     await press(browser, "switch");
     await press(browser, "delete");
     await press(browser, "delete-yes");
-  })).toEqual({ on: null, cron: ["cron disable A", "cron delete A"], row: false });
+  })).toEqual({ on: null, cron: ["cron disable A", "cron delete A"], row: false, play: false, synced: 0 });
 }, LONG);
 
 it.skipIf(at === undefined)("sends a press on one row while another row's press is out, each row's presses in their own order", async () => {
@@ -178,5 +183,5 @@ it.skipIf(at === undefined)("sends a press on one row while another row's press 
     await press(browser, "switch", undefined, "A");
     await press(browser, "switch", undefined, "B");
     expect(await browser.evaluate<boolean>(`document.querySelector('[id="schedule-B.md"] [data-act="switch"]').getAttribute("aria-checked") === "false"`)).toBe(true);
-  })).toMatchObject({ on: "true", cron: ["cron disable A", "cron disable B", "cron enable A"] });
+  })).toMatchObject({ on: "true", cron: ["cron disable A", "cron enable A", "cron disable B"] });
 }, LONG);

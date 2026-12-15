@@ -35,7 +35,7 @@ const bridge = `<script>
   const set = (file, facts) => files.set(file, { modified: ++stamp, text: "---\\n" + Object.entries(facts).map(([key, value]) => key + ": " + JSON.stringify(value)).join("\\n") + "\\n---\\n" });
   for (let n = 0; n < ${String(PAIRS.length)}; n++) set("schedule-h" + n + ".md", { kind: "task", type: "schedule", id: "h" + n, name: "Task " + n, schedule: { type: "cron", expr: "30 8 * * 1-5" }, enabled: true, runner: "h" + n, who: { title: { zh: "H" + n, en: "H" + n }, face: n }, runs: [] });
   set("schedule-mine.md", { kind: "task", type: "schedule", id: "mine", name: "Mine", schedule: { type: "cron", expr: "30 8 * * 1-5" }, enabled: true, runner: "cx", runs: [] });
-  window.cxBoard = { context: { locale: "en" }, on: () => {}, list: async () => [...files].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })), read: async (file) => files.get(file).text, write: async () => { throw new Error("at rest"); }, command: async () => ({ ok: true }) };
+  window.cxBoard = { context: { locale: "en" }, on: () => {}, list: async () => [...files].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })), read: async (file) => files.get(file).text, write: async () => { throw new Error("at rest"); }, command: async (name, args) => { if (navigator.userActivation?.isActive !== true) { (window.refused ??= []).push(name + " " + args); throw new Error("no_press"); } return { ok: true }; } };
 })();
 </script>`;
 

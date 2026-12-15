@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { join } from "node:path";
+import { JsonScheduledTaskStore } from "@amaster.ai/pi-task-scheduler/stores";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { boardCards } from "../extensions/board-cards.js";
@@ -16,9 +17,9 @@ const SETUP = 60_000;
 
 /**
  * How the board answers, apart from what pi did: the first `/cron` run and answered refused (`late`), or refused and never run
- * (`refuse`); each `/cx-schedule sync` refused without being run (`sync`). Otherwise each command is run in pi and answered.
+ * (`refuse`); each answer held `hold` ms in place of `HOLD`. Otherwise each command is run in pi and answered.
  */
-type Script = { readonly cron?: "late" | "refuse"; readonly sync?: "throw" };
+type Script = { readonly cron?: "late" | "refuse"; readonly hold?: number };
 
 type Browser = Awaited<ReturnType<typeof chrome>>;
 let pi: Awaited<ReturnType<typeof box>>;
@@ -58,7 +59,8 @@ const bridge = `<script>
     list: () => ask("/board/list"),
     read: (file) => ask("/board/read", { file }),
     write: async () => { throw new Error("no writes here"); },
-    command: (name, args) => ask("/board/command", { name, args }),
+    // As the platform's page proxy does: a command made with no live press is refused there, "no_press", and never reaches the app.
+    command: async (name, args) => { if (navigator.userActivation?.isActive !== true) { (window.refused ??= []).push(name + " " + args); throw new Error("no_press"); } return ask("/board/command", { name, args }); },
   };
   void look();
 })();
@@ -80,9 +82,9 @@ async function command(name: string, args: string): Promise<unknown> {
   out++;
   try {
     const first = name === "cron" && !called.slice(0, -1).some((one) => one.startsWith("cron "));
-    const refuse = (first && script.cron === "refuse") || (name === "cx-schedule" && script.sync === "throw");
+    const refuse = first && script.cron === "refuse";
     if (!refuse) await pi.session.prompt(`/${name} ${args}`);
-    await pause(HOLD);
+    await pause(script.hold ?? HOLD);
     if (refuse || (first && script.cron === "late")) return { error: "command_error" };
     return { value: { ok: true } };
   } finally { out--; }
@@ -169,24 +171,60 @@ async function offThenOn(meanwhile: (id: string) => Promise<void> = async () => 
   await press(browser!, file, "switch");
   await meanwhile(id);
   await quiet();
-  return { ...await row(browser!, file), cron: called.filter((one) => one.startsWith("cron ")).map((one) => one.replace(id, "A")), file: stands(id) };
+  return { ...await row(browser!, file), cron: called.filter((one) => one.startsWith("cron ")).map((one) => one.replace(id, "A")), synced: called.filter((one) => one.startsWith("cx-schedule ")).length, file: stands(id) };
 }
 
-it.skipIf(at === undefined)("sends the on pressed while the off is out where the off's sync is refused, the task ending on with its next run", async () => {
-  script = { sync: "throw" };
-  expect(await offThenOn()).toEqual({ on: "true", next: true, row: true, cron: ["cron disable A", "cron enable A"], file: true });
+/** How long the scheduler's next save is held, once: a write on a slow computer. */
+let slowNext = 0;
+const proto = JsonScheduledTaskStore.prototype as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+const save = proto["save"]!;
+proto["save"] = async function (this: unknown) {
+  const held = slowNext;
+  slowNext = 0;
+  if (held > 0) await pause(held);
+  return save.call(this);
+};
+/** Task A's runs as the scheduler's own file holds them. */
+function runsOf(id: string): { status: string }[] {
+  const file = readdirSync(pi.data).find((one) => /^tasks-[0-9a-f]{64}\.json$/.test(one));
+  const tasks = file === undefined ? [] : JSON.parse(readFileSync(join(pi.data, file), "utf8")) as { id: string; runHistory?: { status: string }[] }[];
+  return (tasks.find((one) => one.id === id)?.runHistory ?? []).filter((one) => !["paused", "resumed", "created"].includes(one.status));
+}
+
+it.skipIf(at === undefined)("turns a task off and on again where the on is pressed four seconds after the off and the off is answered 8.8 seconds after its press, as on a walk", async () => {
+  script = { hold: 8800 };
+  expect(await offThenOn()).toEqual({ on: "true", next: true, row: true, cron: ["cron disable A", "cron enable A"], synced: 0, file: true });
+}, LONG);
+
+it.skipIf(at === undefined)("draws no ▶ while off and on pressed 350 ms apart are out, the first save nine seconds slow, and once the on is answered runs the task once at ▶'s press", async () => {
+  const { id, file } = await made();
+  await browser!.open(address);
+  await pause(1000);
+  slowNext = 9000;
+  await press(browser!, file, "switch");
+  await press(browser!, file, "switch");
+  const play = () => browser!.evaluate<boolean>(`document.querySelector('[id="${file}"] [data-act="run"]') !== null`);
+  expect(await play()).toBe(false);
+  await quiet();
+  expect(await play()).toBe(true);
+  pi.faux.setResponses([fauxAssistantMessage([fauxText("Checked A.")])]);
+  await press(browser!, file, "run");
+  await quiet();
+  for (let n = 0; n < 60 && runsOf(id).some((one) => one.status === "running"); n++) await pause(500);
+  expect({ ...await row(browser!, file), cron: called.filter((one) => one.startsWith("cron ")).map((one) => one.replace(id, "A")), synced: called.filter((one) => one.startsWith("cx-schedule ")).length, file: stands(id), runs: runsOf(id).length })
+    .toEqual({ on: "true", next: true, row: true, cron: ["cron disable A", "cron enable A", "cron run A"], synced: 0, file: true, runs: 1 });
 }, LONG);
 
 it.skipIf(at === undefined)("sends the on pressed while the off is out where the off is answered refused after pi turned the task off", async () => {
   script = { cron: "late" };
-  expect(await offThenOn()).toEqual({ on: "true", next: true, row: true, cron: ["cron disable A", "cron enable A"], file: true });
+  expect(await offThenOn()).toEqual({ on: "true", next: true, row: true, cron: ["cron disable A", "cron enable A"], synced: 0, file: true });
 }, LONG);
 
-it.skipIf(at === undefined)("sends nothing for the on pressed while the off is out where the off is refused and the task stayed on", async () => {
+it.skipIf(at === undefined)("sends the on pressed while the off is out where the off is refused and the task stayed on, the task ending on", async () => {
   script = { cron: "refuse" };
-  expect(await offThenOn()).toEqual({ on: "true", next: true, row: true, cron: ["cron disable A"], file: true });
+  expect(await offThenOn()).toEqual({ on: "true", next: true, row: true, cron: ["cron disable A", "cron enable A"], synced: 0, file: true });
 }, LONG);
 
-it.skipIf(at === undefined)("sends nothing for the on pressed while the off is out where the task is deleted from another place meanwhile", async () => {
-  expect(await offThenOn(async (id) => { await pi.session.prompt(`/cron delete ${id}`); })).toEqual({ on: null, next: false, row: false, cron: ["cron disable A"], file: undefined });
+it.skipIf(at === undefined)("leaves no row where the task is deleted from another place after the on pressed while the off is out", async () => {
+  expect(await offThenOn(async (id) => { await pi.session.prompt(`/cron delete ${id}`); })).toEqual({ on: null, next: false, row: false, cron: ["cron disable A", "cron enable A"], synced: 0, file: undefined });
 }, LONG);
