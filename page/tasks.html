@@ -810,6 +810,12 @@
    * One read at a time. A read asked while one is under way is the one read after it, shared by every caller and every word from the
    * board meanwhile, so each change told is read once more and no more. `reads` counts the reads begun; `current` is the read under way.
    */
+  /**
+   * How long after a list the board could not give the tab is read again: one list and a read of each card are each a job of their own on
+   * the computer, bounded at 10 s there; a few seconds apart, a computer that answers slowly is not asked faster than it answers, and once
+   * it answers the row is right within a few seconds.
+   */
+  const AGAIN_MS = 3000;
   let reads = 0;
   let current = null;
   let next = null;
@@ -836,8 +842,12 @@
       }
     };
     let listed;
-    // A list not read keeps every row as drawn, each press out still over its card, until a read finds the tab.
-    try { listed = await board.list(); } catch { return; }
+    // A list not read keeps every row as drawn, each press out still over its card, until a read finds the tab. While a press's answer
+    // waits on a read to be drawn, or the page has drawn none yet, nothing else would read again: the tab is read again AGAIN_MS later.
+    try { listed = await board.list(); } catch {
+      if (answered.size > 0 || !known) setTimeout(read, AGAIN_MS);
+      return;
+    }
     const ours = listed.filter((one) => (one.file.startsWith("schedule-") || one.file.startsWith("command-")) && one.file.endsWith(".md"));
     for (const file of gone) if (!ours.some((one) => one.file === file)) gone.delete(file);
     const pressed = new Set(settles());

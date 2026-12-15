@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.5
+
+- A list of the tab the board cannot give is read again 3 s later while a press's answer waits on a read to be drawn, or while the page has drawn nothing yet, until one is read: a row switched off and on stayed on with no ▶ and no next run, and the page drawn anew by the board's ↻ stayed loading, where the list after the answers was refused once and nothing read again.
+
 ## 0.10.4
 
 - On the organisation's board, a task whose maker is no longer among the members the board names is drawn off, with no ▶ and no switch, whatever its card says; × stays. A maker invited back has their tasks drawn as their cards say again.
