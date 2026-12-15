@@ -810,9 +810,18 @@
    * One read at a time. A read asked while one is under way is the one read after it, shared by every caller and every word from the
    * board meanwhile, so each change told is read once more and no more. `reads` counts the reads begun; `current` is the read under way.
    */
+  /**
+   * A read that fails, its list or a card it needs, arms one timer if none is armed, and it reads again AGAIN_MS later; a whole read
+   * disarms it. Every ask (the opening, an answer, the board's word that the files changed) starts a read or waits on the next, so only a
+   * failed read leaves the page short. One list and a read of each card are each a job of their own on the computer, bounded at 10 s
+   * there: a few seconds apart, a computer that answers slowly is not asked faster than it answers.
+   */
+  const AGAIN_MS = 3000;
   let reads = 0;
   let current = null;
   let next = null;
+  let again = null;
+  const arm = () => { again ??= setTimeout(() => { again = null; read(); }, AGAIN_MS); };
   function read() {
     if (current === null) return begin();
     const after = () => { next = null; return begin(); };
@@ -837,14 +846,16 @@
     };
     let listed;
     // A list not read keeps every row as drawn, each press out still over its card, until a read finds the tab.
-    try { listed = await board.list(); } catch { return; }
+    try { listed = await board.list(); } catch { arm(); return; }
     const ours = listed.filter((one) => (one.file.startsWith("schedule-") || one.file.startsWith("command-")) && one.file.endsWith(".md"));
     for (const file of gone) if (!ours.some((one) => one.file === file)) gone.delete(file);
     const pressed = new Set(settles());
     const now = new Map();
+    // A card not read is left out of this read, or kept as last read, so the rest are drawn; the read is not whole.
+    let missed = false;
     await Promise.all(ours.map(async (one) => {
       let raw;
-      try { raw = await board.read(one.file); } catch { raw = undefined; }
+      try { raw = await board.read(one.file); } catch { raw = undefined; missed = true; }
       // A card not read keeps its last read, except a pressed row's: that is the card before the press.
       const card = raw === undefined ? (pressed.has(one.file) ? undefined : cards.get(one.file)) : readCard(one.file, raw);
       if (card !== undefined) now.set(one.file, card);
@@ -862,6 +873,7 @@
     }
     settle(settles());
     known = true;
+    if (missed) arm(); else { clearTimeout(again); again = null; }
     draw();
   }
   board.on("files", read);

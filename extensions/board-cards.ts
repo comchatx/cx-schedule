@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { uptime } from "node:os";
 import { basename, join } from "node:path";
 import { isProjectTrusted, loadPiSettings, resolveHome } from "@amaster.ai/pi-shared/settings";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -125,6 +126,19 @@ export const tasksFile = (dataDir: string, sessionId: string): string => join(da
 
 /** The package's own record of which of this conversation's tasks are the organisation's: their ids, beside the conversation's task file. */
 export const movedFile = (dataDir: string, sessionId: string): string => join(dataDir, `cx-schedule-org-${conversationKey(sessionId)}.json`);
+
+/** The scheduler's lock for a conversation, by its own name: it holds the pid of the process that runs that conversation's tasks. */
+export const lockFile = (dataDir: string, sessionId: string): string => join(dataDir, `scheduler-${conversationKey(sessionId)}.lock`);
+
+/**
+ * The scheduler's lock for this conversation removed where it was written before this computer started: its holder is gone with that
+ * life, yet the tree keeps the file, and the scheduler takes any live process the pid now names for its holder and never runs. A lock
+ * written in this life is left as it is. The scheduler, in standby, takes the lock freed at its next try, within ten seconds.
+ */
+export function freeLockOfEarlierLife(dataDir: string, sessionId: string, bootMs = Date.now() - uptime() * 1000): void {
+  const file = lockFile(dataDir, sessionId);
+  try { if (statSync(file).mtimeMs < bootMs) rmSync(file, { force: true }); } catch { /* no lock, nothing to free */ }
+}
 
 /** Where the scheduler keeps its task files: its own `pi-scheduler.dataDir` setting, read as the scheduler reads it, else its default. */
 export function dataDirOf(cwd: string, projectTrusted: boolean): string {
@@ -376,10 +390,11 @@ export function boardCards(pi: ExtensionAPI): void {
   });
   pi.on("session_start", (_event, ctx) => {
     end();
-    const person = personDir(ctx.cwd);
-    if (person === undefined) return;
     const dataDir = dataDirOf(ctx.cwd, isProjectTrusted(ctx));
     const session = ctx.sessionManager.getSessionId();
+    freeLockOfEarlierLife(dataDir, session);
+    const person = personDir(ctx.cwd);
+    if (person === undefined) return;
     const tasks = tasksFile(dataDir, session);
     const org = organisationDir();
     const organisation = org === undefined ? undefined : { dir: org, moved: movedFile(dataDir, session) };
