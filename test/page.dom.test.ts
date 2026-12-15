@@ -647,6 +647,38 @@ it("on the organisation's board a row carries its maker's letter, and ▶, the s
   expect(p.synced).toEqual([]);
 });
 
+it("on the organisation's board a task whose maker the board no longer names is drawn off, with no ▶ and no switch, its × kept; invited back, as its card says", async () => {
+  const p = page([card("li", { name: "Buy Box 检查", owner: "acct-li", next: at(4, 9) }), card("left", { name: "旧任务", owner: "acct-left", next: at(3, 11) })],
+    "zh", {}, true, { ...ORG, board: "organization" });
+  await settle();
+  const keys = (id: string) => [...p.row(id).querySelectorAll(".tk-keys > *")].map((one) => one.getAttribute("data-act") ?? one.className);
+  expect(rows(p.document).map((one) => [one[0], one[1], one[4], one[5]])).toEqual([["Buy Box 检查", "waiting", true, "true"], ["旧任务", "off", false, undefined]]);
+  expect(keys("left")).toEqual(["tk-slot", "delete"]);
+  expect(p.row("left").querySelector(".tk-end")).toBeNull();
+  expect(keys("li")).toEqual(["tk-person", "run", "switch", "delete"]);
+  (p.row("left").querySelector('[data-act="delete"]') as unknown as { click(): void }).click();
+  await settle();
+  (p.row("left").querySelector('[data-act="delete-yes"]') as unknown as { click(): void }).click();
+  await settle();
+  expect(p.called).toEqual(['cron delete left {"person":"acct-left"}']);
+  // Invited back, the maker is named again and the row is drawn as its card says.
+  const back = page([card("left", { name: "旧任务", owner: "acct-left", next: at(3, 11) })], "zh", {}, true, { ...ORG, board: "organization" });
+  await settle();
+  expect(back.row("left").querySelector('[data-act="switch"]')).toBeNull();
+  back.cxBoard["context"] = { locale: "zh", ...ORG, people: [...PEOPLE, { person: "acct-left", name: "Zhao", letter: "Z" }], board: "organization" };
+  await back.hear("context");
+  expect(rows(back.document).map((one) => [one[1], one[4], one[5]])).toEqual([["waiting", true, "true"]]);
+});
+
+it("before the board names its members, and on one's own board, a task is drawn as its card says", async () => {
+  const before = page([card("left", { name: "旧任务", owner: "acct-left" })], "zh", {}, true, { organization: { letter: "A" }, people: [], board: "organization" });
+  await settle();
+  expect(rows(before.document).map((one) => [one[1], one[4], one[5]])).toEqual([["waiting", true, "true"]]);
+  const own = page([card("mine", { name: "评论" })], "zh", {}, true, { person: "acct-me", people: [{ person: "acct-me", letter: "M" }], board: "own" });
+  await settle();
+  expect(rows(own.document).map((one) => [one[1], one[4], one[5]])).toEqual([["waiting", true, "true"]]);
+});
+
 it("the maker's mark in English; a card with an owner is drawn on the organisation's board alone: on one's own, or where the board does not say which it is, its row is left out", async () => {
   const en = page([card("li", { name: "Buy Box check", owner: "acct-li" })], "en", {}, true, { ...ORG, board: "organization" });
   await settle();
@@ -757,6 +789,29 @@ it("a pressed row whose card the read after the answer cannot read is not drawn 
   const { next: _next, ...off } = { ...on, enabled: false };
   await p.change(off);
   expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
+});
+
+it("a list of the tab that cannot be read keeps the rows as drawn, an answered press still over its card, until a read finds the tab", async () => {
+  const on = card("one", { name: "每分钟回复 OK", schedule: { type: "interval", expr: "1m" }, next: at(3, 10, 1) });
+  const p = page([on]);
+  await settle();
+  const list = p.cxBoard["list"] as () => Promise<unknown>;
+  p.cxBoard["list"] = () => Promise.reject(new Error("box_not_running"));
+  p.key("one", "switch")!.click();
+  await settle();
+  expect(p.called).toEqual(["cron disable one"]);
+  expect(p.document.querySelector(".board-empty")).toBeNull();
+  expect([p.key("one", "switch")!.getAttribute("aria-checked"), p.key("one", "run")]).toEqual(["false", null]);
+  await p.hear("files");
+  expect(p.document.querySelector(".board-empty")).toBeNull();
+  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
+  p.cxBoard["list"] = list;
+  const { next: _next, ...off } = { ...on, enabled: false };
+  await p.change(off);
+  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
+  p.key("one", "switch")!.click();
+  await settle();
+  expect(p.called).toEqual(["cron disable one", "cron enable one"]);
 });
 
 it("a press the scheduler answers without changing the card is released all the same: the row as the read finds it, its keys live", async () => {
