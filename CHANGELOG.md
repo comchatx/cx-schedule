@@ -3,7 +3,7 @@
 ## 0.10.5
 
 - A scheduler lock this conversation's pi left in the tree before the computer started is removed at session start: a pid reused in the new life by another live process kept the scheduler in standby, so no task of the conversation ran and ▶ ran nothing.
-- A list of the tab the board cannot give is read again 3 s later while a press's answer waits on a read to be drawn, or while the page has drawn nothing yet, until one is read: a row switched off and on stayed on with no ▶ and no next run, and the page drawn anew by the board's ↻ stayed loading, where the list after the answers was refused once and nothing read again.
+- A read of the tab that fails, its list or any card it needs, is tried again 3 s later, one try at a time, until a read is whole; a page whose last read was whole reads nothing. A row stayed on with ▶ after an off once the one read after the board's copy changed was refused, a task whose card was refused once on opening the page stayed away, and a page drawn anew while the list was refused stayed loading.
 
 ## 0.10.4
 
