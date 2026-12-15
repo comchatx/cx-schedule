@@ -4,7 +4,7 @@
 
 - The README's English says "task" for what cx keeps on a schedule, as its Chinese says 定时任务, and its sentence on when tasks run opens "Scheduled tasks run only while cx's computer is on".
 - A scheduler lock this conversation's pi left in the tree before the computer started is removed at session start: a pid reused in the new life by another live process kept the scheduler in standby, so no task of the conversation ran and ▶ ran nothing.
-- A read of the tab that fails, its list or any card it needs, is tried again 3 s later, one try at a time, until a read is whole; a page whose last read was whole reads nothing. A row stayed on with ▶ after an off once the one read after the board's copy changed was refused, a task whose card was refused once on opening the page stayed away, and a page drawn anew while the list was refused stayed loading.
+- A read of the tab that fails, its list or any card it needs, is tried again 3 s later, one try at a time, until a read is whole; a page whose last read was whole reads nothing. A row stayed on with ▶ after an off once the one read after the board's copy changed was refused, a task whose card was refused once on opening the page stayed away, and a page drawn anew while the list was refused stayed loading. Where the timer fired while a long read went on to succeed, one more list starts at that read's end, queued behind it, and then nothing: no two reads at once, and nothing old drawn.
 
 ## 0.10.4
 
