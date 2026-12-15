@@ -336,6 +336,24 @@ it("a row sends each press at the press, another of its presses out or not, draw
   expect(p.key("one", "run")).not.toBeNull();
 });
 
+it("two answers a millisecond apart, the tab's list taking a few: ▶ is back after one shared read, the list called a fixed few times", async () => {
+  const p = page([card("one")]);
+  await settle();
+  const out = held(p);
+  p.key("one", "switch")!.click();
+  await settle();
+  p.key("one", "switch")!.click();
+  await settle();
+  const list = p.cxBoard["list"] as () => Promise<unknown>;
+  let lists = 0;
+  p.cxBoard["list"] = async () => { lists++; await new Promise((done) => setTimeout(done, 5)); return list(); };
+  out[0]!.resolve("handled");
+  await new Promise((done) => setTimeout(done, 1));
+  out[1]!.resolve("handled");
+  await new Promise((done) => setTimeout(done, 300));
+  expect([p.key("one", "switch")!.getAttribute("aria-checked"), p.key("one", "run") !== null, lists]).toEqual(["true", true, 2]);
+});
+
 it("says main's own line only where the call is refused, the row back as its card stands; a handled call says nothing", async () => {
   const p = page([card("weekday", { name: "价格检查" })]);
   await settle();

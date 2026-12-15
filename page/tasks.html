@@ -724,9 +724,8 @@
     if (granted && (press === "delete" || press === "move")) gone.add(one.file);
     mine.done = true;
     answered.set(one.file, reads);
-    // Answered once a read after the answer has drawn the row: a read the board's change started meanwhile is waited for, so the row's
-    // next press finds nothing out.
-    do await read(); while (answered.has(one.file));
+    // Answered once the first read begun after the answer has drawn the row: the one under way where it began after, else the next.
+    await (current !== null && current.n > answered.get(one.file) ? current.done : read());
     return granted;
   }
 
@@ -794,10 +793,26 @@
   }
 
   // ---- Reading the tab: every card file of this package's, again when the board says its files changed ----
-  /** The newest read begun: an older read answered after it is not drawn, so the rows are never older than the last change told. */
+  /**
+   * One read at a time. A read asked while one is under way is the one read after it, shared by every caller and every word from the
+   * board meanwhile, so each change told is read once more and no more. `reads` counts the reads begun; `current` is the read under way.
+   */
   let reads = 0;
-  async function read() {
-    const mine = ++reads;
+  let current = null;
+  let next = null;
+  function read() {
+    if (current === null) return begin();
+    const after = () => { next = null; return begin(); };
+    next ??= current.done.then(after, after);
+    return next;
+  }
+  function begin() {
+    const n = ++reads;
+    const done = pass(n).finally(() => { if (current?.n === n) current = null; });
+    current = { n, done };
+    return done;
+  }
+  async function pass(mine) {
     // The rows this read is the first after their press's answer: drawn as it finds them, never from the card read before the press.
     const settles = () => [...answered].filter(([, before]) => mine > before).map(([file]) => file);
     const settle = (files) => {
@@ -809,7 +824,6 @@
     };
     let listed;
     try { listed = await board.list(); } catch {
-      if (mine !== reads) return;
       const files = settles();
       for (const file of files) cards.delete(file);
       settle(files);
@@ -827,7 +841,6 @@
       const card = raw === undefined ? (pressed.has(one.file) ? undefined : cards.get(one.file)) : readCard(one.file, raw);
       if (card !== undefined) now.set(one.file, card);
     }));
-    if (mine !== reads) return;
     cards.clear();
     for (const [file, card] of now) cards.set(file, card);
     // A waited-on card that ended, or went: the row as the card now says, which is said.
