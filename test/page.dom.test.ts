@@ -407,7 +407,7 @@ it("a key acts on the task its card's file names: a card whose own id does not a
   expect(p.called).toEqual(["cron disable one"]);
 });
 
-it("an older read answered after a newer one is not drawn: the row stays as the newest card stands", async () => {
+it("a word from the board while a read is under way is read once more after it: the row ends as the newest card stands", async () => {
   const p = page([card("one")]);
   await settle();
   const board = p.cxBoard as { read: (file: string) => Promise<string> };
@@ -417,7 +417,8 @@ it("an older read answered after a newer one is not drawn: the row stays as the 
   void p.hear("files");
   const { next: _next, ...off } = card("one", { enabled: false });
   await p.change(off);
-  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
+  await p.hear("files");
+  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("true");
   late!(cardText(card("one")));
   await settle();
   expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("false");
