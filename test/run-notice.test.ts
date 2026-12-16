@@ -41,7 +41,7 @@ function stand(data: string) {
   mkdirSync(join(cwd, ".pi"));
   writeFileSync(join(cwd, ".pi", "settings.json"), JSON.stringify({ "pi-scheduler": { dataDir: data } }));
   handlers.get("session_start")?.({ type: "session_start" }, { cwd, isProjectTrusted: () => true, sessionManager: { getSessionId: () => "conversation-a" } });
-  const input = (source: string, text: string) => handlers.get("input")?.({ type: "input", source, text }, {});
+  const input = (source: string, text: string) => handlers.get("input")?.({ type: "input", source, text }, { isIdle: () => true });
   return { handlers, sent, said, input };
 }
 

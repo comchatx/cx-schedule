@@ -380,3 +380,116 @@ it("a task due again while its run waits behind cx's answer is not handed over a
     await pi.close();
   }
 }, 30_000);
+
+const notices = (pi: Awaited<ReturnType<typeof box>>): number =>
+  (pi.session.messages as readonly Said[]).filter((one) => one.role === "custom" && one.customType === RUN_TYPE).length;
+
+it("a run waiting behind an answer the seller stops is let go: the task's next time is handed over and answered", async () => {
+  const hold = slow();
+  const pi = await box([runNotice, boardCards, hold.extension]);
+  try {
+    const id = await withTask(pi);
+    pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("slow", {})], { stopReason: "toolUse" })]);
+    const busy = pi.session.prompt("make my weekly report");
+    await until(() => (hold.started() ? true : undefined), "cx at work");
+    await pi.session.prompt(`/cron run ${id}`);
+    await until(() => (lastOf(pi, id)?.status === "running" ? true : undefined), "the run waiting");
+    // The seller's Stop, as the steward sends it: the queue cleared, then the turn stopped.
+    pi.session.clearQueue();
+    await pi.session.abort();
+    await busy;
+    await until(() => (lastOf(pi, id)?.status === "error" ? true : undefined), "the waiting run drawn not done");
+    expect(notices(pi)).toBe(0);
+    // The task's next time, at rest: handed over and answered.
+    pi.faux.setResponses([fauxAssistantMessage([fauxText("$19.99, unchanged.")])]);
+    await new Promise((done) => setTimeout(done, 1_100));
+    await pi.session.prompt(`/cron run ${id}`);
+    await answered(pi, "$19.99, unchanged.");
+    expect(notices(pi)).toBe(1);
+    await until(() => (lastOf(pi, id)?.status === "success" ? true : undefined), "the next run done");
+  } finally {
+    await pi.close();
+  }
+}, 30_000);
+
+it("a run waiting behind an answer that ends in an error: cx still answers it, or it is let go, and the task runs again", async () => {
+  const hold = slow();
+  const pi = await box([runNotice, boardCards, hold.extension]);
+  try {
+    const id = await withTask(pi);
+    pi.faux.setResponses([
+      fauxAssistantMessage([fauxToolCall("slow", {})], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxText("")], { stopReason: "error", errorMessage: "provider down" }),
+      fauxAssistantMessage([fauxText("$19.99, after the error.")]),
+    ]);
+    const busy = pi.session.prompt("make my weekly report");
+    await until(() => (hold.started() ? true : undefined), "cx at work");
+    await pi.session.prompt(`/cron run ${id}`);
+    await until(() => (lastOf(pi, id)?.status === "running" ? true : undefined), "the run waiting");
+    hold.finish();
+    await busy;
+    await pi.session.waitForIdle?.();
+    await new Promise((done) => setTimeout(done, 300));
+    // Whichever pi does with a follow-up behind an error, the card ends and the task is not held.
+    expect(lastOf(pi, id)?.status).not.toBe("running");
+    const before = notices(pi);
+    pi.faux.setResponses([fauxAssistantMessage([fauxText("$19.99, next time.")])]);
+    await new Promise((done) => setTimeout(done, 1_100));
+    await pi.session.prompt(`/cron run ${id}`);
+    await answered(pi, "$19.99, next time.");
+    expect(notices(pi)).toBe(before + 1);
+  } finally {
+    await pi.close();
+  }
+}, 30_000);
+
+it("two tasks with the same words due together are each handed over once, each under its own task", async () => {
+  const pi = await box([runNotice, boardCards]);
+  try {
+    pi.faux.setResponses([
+      fauxAssistantMessage([fauxToolCall("scheduler_create", { name: "One", prompt: PROMPT, type: "interval", schedule: "1m" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxText("Set.")]),
+      fauxAssistantMessage([fauxToolCall("scheduler_create", { name: "Two", prompt: PROMPT, type: "interval", schedule: "1m" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxText("Set.")]),
+    ]);
+    await pi.session.prompt("check my price every minute");
+    await pi.session.prompt("and again every minute");
+    const file = readdirSync(pi.data).find((one) => /^tasks-[0-9a-f]{64}\.json$/.test(one))!;
+    const [one, two] = (JSON.parse(readFileSync(join(pi.data, file), "utf8")) as { id: string }[]).map((task) => task.id) as [string, string];
+    pi.faux.setResponses([fauxAssistantMessage([fauxText("First.")]), fauxAssistantMessage([fauxText("Second.")])]);
+    await Promise.all([pi.session.prompt(`/cron run ${one}`), pi.session.prompt(`/cron run ${two}`)]);
+    await answered(pi, "Second.");
+    await until(() => (lastOf(pi, one)?.status === "success" && lastOf(pi, two)?.status === "success" ? true : undefined), "both runs done");
+    expect(notices(pi)).toBe(2);
+  } finally {
+    await pi.close();
+  }
+}, 30_000);
+
+it("a message the seller writes while a scheduled run uses its tools joins the run: done only once cx has answered", async () => {
+  const hold = slow();
+  const pi = await box([runNotice, boardCards, hold.extension]);
+  try {
+    const id = await withTask(pi);
+    pi.faux.setResponses([
+      fauxAssistantMessage([fauxToolCall("slow", {})], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxToolCall("slow", {})], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxText("Your price is unchanged, with the discount.")]),
+    ]);
+    await pi.session.prompt(`/cron run ${id}`);
+    await until(() => (hold.started() ? true : undefined), "the run's first tool");
+    await pi.session.prompt("include the discount", { streamingBehavior: "steer" });
+    const first = hold;
+    first.finish();
+    await until(() => ((pi.session.messages as readonly Said[]).filter((one) => one.role === "toolResult").length === 1 ? true : undefined), "the first tool's result");
+    await new Promise((done) => setTimeout(done, 300));
+    // The seller's words are in the run, and its second tool is at work: the run is not done.
+    expect(users(pi.session)).toContain("include the discount");
+    expect(lastOf(pi, id)?.status).toBe("running");
+    hold.finish();
+    await answered(pi, "Your price is unchanged, with the discount.");
+    await until(() => (lastOf(pi, id)?.status === "success" ? true : undefined), "the run done at its answer");
+  } finally {
+    await pi.close();
+  }
+}, 30_000);

@@ -25,7 +25,12 @@ export function isRun(dataDir: string, conversation: string, words: string): boo
 
 /** The task whose run the words are, as `isRun` finds it; none where they are no run of this conversation's. */
 export function runOf(dataDir: string, conversation: string, words: string): Stored | undefined {
-  return readTasks(join(dataDir, `tasks-${conversation}.json`)).find((task) =>
+  return runsOf(dataDir, conversation, words)[0];
+}
+
+/** Every task of this conversation the file shows handing these words over now, in the file's order. */
+function runsOf(dataDir: string, conversation: string, words: string): readonly Stored[] {
+  return readTasks(join(dataDir, `tasks-${conversation}.json`)).filter((task) =>
     typeof task === "object" && task !== null && task.lastStatus === "running" && task.prompt === words);
 }
 
@@ -54,8 +59,9 @@ export function runNotice(pi: ExtensionAPI): void {
     const message = event.message as { role?: unknown; customType?: unknown; content?: unknown; stopReason?: unknown };
     if (message.role === "assistant") { stop = message.stopReason; return; }
     if (message.role !== "user" && message.role !== "custom") return;
-    // Another message in cx's turn ends the run cx was answering: what follows answers that message.
-    answered();
+    // A message steered in while cx works, after a tool's call, joins the run; one that comes once cx has answered is the queue's next
+    // follow-up, and what follows answers it.
+    if (stop !== "toolUse") answered();
     if (message.role !== "custom" || message.customType !== RUN_TYPE) return;
     const at = handed.findIndex((one) => one.words === message.content);
     if (at < 0) return;
@@ -64,12 +70,24 @@ export function runNotice(pi: ExtensionAPI): void {
     stop = undefined;
   });
   pi.on("agent_end", answered);
+  // pi works off its follow-ups before it settles: a run still waiting then will never come (a Stop cleared it, or the turn ended in an
+  // error), so it is said stopped and its task let go; the run being answered likewise.
+  const letGo = (): void => {
+    answered();
+    for (const run of handed.splice(0)) say(run.key, "stopped", Date.now(), run.at);
+  };
+  pi.on("agent_settled", letGo);
   pi.on("session_start", (_event, ctx) => {
     held = { dataDir: dataDirOf(ctx.cwd, isProjectTrusted(ctx)), conversation: conversationKey(ctx.sessionManager.getSessionId()) };
   });
   pi.on("session_shutdown", () => { held = undefined; handed.length = 0; answering = undefined; });
-  pi.on("input", (event) => {
-    const run = event.source !== "extension" || event.images !== undefined || held === undefined ? undefined : runOf(held.dataDir, held.conversation, event.text);
+  pi.on("input", (event, ctx) => {
+    // A run whose start pi refused (no model it can call) never settles: at rest, nothing handed over is still to come.
+    if (ctx.isIdle()) letGo();
+    const runs = event.source !== "extension" || event.images !== undefined || held === undefined ? [] : runsOf(held.dataDir, held.conversation, event.text);
+    // Two tasks with the same words due together are both running in the file: the run is the one not already in hand.
+    const inHand = (one: Stored): boolean => answering?.key === String(one.id) || handed.some((run) => run.key === String(one.id));
+    const run = runs.find((one) => !inHand(one)) ?? runs[0];
     if (run === undefined) return { action: "continue" };
     const named = namedHelper(event.text);
     if (named !== undefined) {
