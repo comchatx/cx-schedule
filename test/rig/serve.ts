@@ -74,6 +74,8 @@ type Scene = {
   readonly press?: readonly string[];
   /** How a kill is answered: the card written killed (cx-background), or handled with no card written. */
   readonly kill?: "write" | "lost";
+  /** A scheduler's command refused after `delay` ms as a board that cannot be read refuses it, every list after it failing too. */
+  readonly unreadable?: true;
   /** In the sheet view, how long a command's answer takes, ms; and how long a still waits before it is taken. */
   readonly delay?: number;
   readonly wait?: number;
@@ -95,6 +97,10 @@ export const SCENES: Readonly<Record<string, Scene>> = {
     files: (now, locale) => [...tasks(now, locale), ...three(now)],
     press: ["stop", "stop-yes"], kill: "lost", delay: 300, wait: 12_000,
   },
+  notdone: {
+    about: "the switch pressed; refused late as a board that cannot be read refuses it, its lists failing after: the row as it was, main's line under it",
+    files: (now, locale) => tasks(now, locale), press: ["switch"], unreadable: true, delay: 300, wait: 2500,
+  },
   waiting: { about: "× pressed on an ended command, its command still out: the ring", files: (now, locale) => [...tasks(now, locale), ...three(now)], press: ["remove"] },
   plain: { about: "no command record: one group, no heading", files: (now, locale) => tasks(now, locale) },
   who: { about: "who runs each task before its name: cx; a helper whose facts were said; a helper no report named (no face)", files: (now, locale) => runners(now, locale) },
@@ -108,6 +114,7 @@ const bridge = (files: Files, locale: Locale, theme: string, delay: number, scen
 (() => {
   const files = new Map(${JSON.stringify(files.map(([file, body], n) => [file, { text: body, modified: 1000 + n }]))});
   const heard = { files: [], context: [], focus: [], file: [] };
+  let unreadable = false;
   const later = (value) => new Promise((done) => setTimeout(() => done(value), ${String(delay)}));
   const changed = () => { for (const one of heard.files) one(); };
   const end = (job, facts) => {
@@ -118,11 +125,11 @@ const bridge = (files: Files, locale: Locale, theme: string, delay: number, scen
   window.cxBoard = Object.freeze({
     context: Object.freeze({ theme: ${JSON.stringify(theme)}, locale: ${JSON.stringify(locale)}, width: 0, board: "own" }),
     on: (name, listener) => { if (heard[name] !== undefined) heard[name].push(listener); },
-    list: async () => [...files].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })),
+    list: async () => { if (unreadable) throw new Error("board_unreadable"); return [...files].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })); },
     read: async (file) => { const one = files.get(String(file)); if (one === undefined) throw new Error("missing"); return one.text; },
     write: async () => { throw new Error("not this page's"); },
     // As the platform's page proxy does: a command made with no live press is refused there, "no_press", and never reaches the app.
-    command: (name, words) => navigator.userActivation?.isActive !== true ? Promise.reject(new Error("no_press")) : later("handled").then((answer) => {
+    command: (name, words) => ${JSON.stringify(scene.unreadable === true)} && name === "cron" ? later("").then(() => { unreadable = true; throw new Error("board_unreadable"); }) : navigator.userActivation?.isActive !== true ? Promise.reject(new Error("no_press")) : later("handled").then((answer) => {
       const [verb, arg] = String(words).split(" ");
       if (name === "bg" && verb === "kill" && ${JSON.stringify(scene.kill ?? "write")} === "write") { end(arg, { status: "killed", end: new Date().toISOString() }); changed(); }
       if (name === "cx-background" && verb === "remove") { for (const file of [...files.keys()]) if (file === "command-" + arg + ".md") files.delete(file); changed(); }
@@ -149,8 +156,8 @@ export function page(scene: string, locale: Locale, theme: "light" | "dark", del
   return doctype === null ? head + html : doctype[0] + head + html.slice(doctype[0].length);
 }
 
-/** The widths a still is drawn at: the board's pane at 1280, a narrow board, a phone. */
-export const WIDTHS = [384, 288, 390] as const;
+/** The widths a still is drawn at: the board's pane at 1280, two narrow boards, a phone. */
+export const WIDTHS = [384, 288, 272, 390] as const;
 export const VARIANTS = [["zh", "light"], ["en", "light"], ["zh", "dark"], ["en", "dark"]] as const;
 
 /** One scene at each width and in each language and theme, each page in a frame as tall as the page, as the board holds it. */
