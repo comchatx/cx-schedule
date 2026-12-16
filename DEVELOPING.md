@@ -101,6 +101,7 @@ The scheduler hands a run to cx as `pi.sendUserMessage(prompt, { deliverAs: "fol
 - **How the chat draws it.** As a notice under the heading `comchatx.notices` gives the type: 定时任务 / Scheduled tasks.
 - **When it is not taken.** pi may hold a prompt that arrives while it is telling extensions a run has settled. If it holds the run's prompt until the scheduler has already recorded the run, the run goes to cx as the seller's message, as it did before this extension. Nothing is lost.
 - **Helpers.** Nothing is done in a helper's process.
+- **Done when cx has answered.** The scheduler records a run `success` once it has handed the prompt over, before cx has begun it when cx is answering something else. So the extension says each run it hands to cx on the session's bus as `cx-schedule:run:v1:state` (`RUN_STATE`), in cx-subagents' shape for a helper's run, the key the task's id: `running` at the hand-over; then, at the next message in cx's turn after the run's own or at the turn's end, `done`, or `failed` where cx's last reply ended in an error, or `stopped` where it was stopped. The card draws a task cx runs from these as it draws a named task from its helper's, its ended runs read back from the card at each start; a task it has heard nothing of is drawn from the scheduler's record. A run handed over and not yet answered when the conversation closes or reloads is never ended: its card shows the run before it.
 
 ## A run in a named helper
 

@@ -256,14 +256,91 @@ it("a named task's skipped fire is never drawn as a run: running, then done, the
     skippedNever();
     // The scheduler writes its record after handing the run over, apart from the card the helper draws: waited for as the second was.
     await until(() => (handoffs(a).length === 3 ? true : undefined), "the third handoff recorded");
-    // A task cx runs itself is drawn from the scheduler's own record, as before.
+    // A task cx runs itself is drawn from its own run: done once cx has answered, never before its hand-over.
     pi.faux.setResponses([fauxAssistantMessage([fauxText("$19.99.")])]);
     await pi.session.prompt(`/cron run ${plain}`);
     await answered(pi, "$19.99.");
     await recorded(pi);
     await until(() => (runs(plain).map((one) => one.status).join() === "success" ? true : undefined), "the plain task's run");
-    expect(runs(plain).map((one) => one.at)).toEqual(handoffs(plain));
+    expect(Date.parse(runs(plain)[0]!.at)).toBeGreaterThanOrEqual(Date.parse(handoffs(plain)[0]!));
   } finally {
     await pi.close();
   }
 }, 40_000);
+
+/** A tool that holds cx's turn until the test lets it go, as a long answer does. */
+function slow(): { readonly extension: (pi: ExtensionAPI) => void; readonly started: () => boolean; readonly finish: () => void } {
+  let release: (() => void) | undefined;
+  return {
+    extension: (pi: ExtensionAPI): void => {
+      pi.registerTool({ name: "slow", label: "Slow", description: "Waits.", parameters: { type: "object", properties: {} } as never,
+        execute: (_id, _params, signal) => new Promise<never>((done) => {
+          release = () => done({ content: [{ type: "text", text: "ok" }], details: {} } as never);
+          // A stop ends the wait, as a tool that heeds pi's signal does.
+          signal?.addEventListener("abort", () => { release!(); });
+        }) });
+    },
+    started: () => release !== undefined,
+    finish: () => { release!(); },
+  };
+}
+const lastOf = (pi: Awaited<ReturnType<typeof box>>, id: string): { status: string; at: string } | undefined =>
+  JSON.parse(/^last: (.+)$/m.exec(pi.cards()[`schedule-${id}.md`] ?? "")?.[1] ?? "null") ?? undefined;
+
+it("a run due while cx answers stands running until cx has answered it, then done at that answer's end", async () => {
+  const hold = slow();
+  const pi = await box([runNotice, boardCards, hold.extension]);
+  try {
+    const id = await withTask(pi);
+    pi.faux.setResponses([
+      fauxAssistantMessage([fauxToolCall("slow", {})], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxText("Your report is ready.")]),
+      fauxAssistantMessage([fauxText("$19.99, unchanged.")]),
+    ]);
+    const busy = pi.session.prompt("make my weekly report");
+    await until(() => (hold.started() ? true : undefined), "cx at work");
+    const due = Date.now();
+    await pi.session.prompt(`/cron run ${id}`);
+    await recorded(pi);
+    await new Promise((done) => setTimeout(done, 200));
+    // The scheduler has recorded the run done at its hand-over; cx has not begun it.
+    expect(lastOf(pi, id)?.status).toBe("running");
+    expect(Date.parse(lastOf(pi, id)!.at)).toBeGreaterThanOrEqual(due);
+    const freed = Date.now();
+    hold.finish();
+    await busy;
+    await answered(pi, "$19.99, unchanged.");
+    await until(() => (lastOf(pi, id)?.status === "success" ? true : undefined), "the run done");
+    expect(Date.parse(lastOf(pi, id)!.at)).toBeGreaterThanOrEqual(freed);
+  } finally {
+    await pi.close();
+  }
+}, 30_000);
+
+it("a run whose answer ends in an error is drawn failed", async () => {
+  const pi = await box([runNotice, boardCards]);
+  try {
+    const id = await withTask(pi);
+    pi.faux.setResponses([fauxAssistantMessage([fauxText("")], { stopReason: "error", errorMessage: "provider down" })]);
+    await pi.session.prompt(`/cron run ${id}`);
+    await until(() => (lastOf(pi, id)?.status === "error" ? true : undefined), "the run failed");
+  } finally {
+    await pi.close();
+  }
+}, 30_000);
+
+it("a run the seller stops while cx answers it is drawn as not done", async () => {
+  const hold = slow();
+  const pi = await box([runNotice, boardCards, hold.extension]);
+  try {
+    const id = await withTask(pi);
+    pi.faux.setResponses([fauxAssistantMessage([fauxToolCall("slow", {})], { stopReason: "toolUse" })]);
+    await pi.session.prompt(`/cron run ${id}`);
+    await until(() => (hold.started() ? true : undefined), "cx at work on the run");
+    expect(lastOf(pi, id)?.status).toBe("running");
+    await pi.session.abort();
+    await until(() => (lastOf(pi, id)?.status === "error" ? true : undefined), "the stopped run drawn not done");
+  } finally {
+    await pi.close();
+  }
+}, 30_000);
