@@ -738,8 +738,8 @@
     if (settling.has(one.file) || !keyed || (!task && calling.has(one.file))) return false;
     const mine = { press, done: false };
     calling.set(one.file, [...(calling.get(one.file) ?? []), mine]);
-    draw();
     if (task) failed.delete(one.file);
+    draw();
     let granted = true;
     try { await board.command(...commandOf(one, press)); } catch (error) { granted = false; refused(error); if (!task) say(w().notDone); }
     if (!task) {
@@ -757,6 +757,8 @@
     // Refused, the press is no more than a press that did not happen: the row is drawn at once as the last whole read had it, and the
     // next read settles it. A read may not come at all while the board that refused the press cannot be read either.
     if (!granted) {
+      // What the press said at once (▶'s 正在运行) did not happen: the line under the row says what did.
+      hush();
       failed.set(one.file, false);
       const left = (calling.get(one.file) ?? []).filter((each) => each !== mine);
       if (left.length === 0) calling.delete(one.file); else calling.set(one.file, left);

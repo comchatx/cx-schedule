@@ -1205,9 +1205,9 @@ it("a switch or a delete refused late, with the board's reads failing after it, 
   await settle();
   expect(bad(p, "hourly")).toEqual(["没有成功，请重试。", "alert"]);
   expect(p.key("hourly", "switch")!.getAttribute("aria-checked")).toBe("true");
-  p.row("hourly").querySelector<HTMLElement>('[data-act="delete"]')!.click();
+  (p.row("hourly").querySelector('[data-act="delete"]') as unknown as { click(): void }).click();
   await settle();
-  p.row("hourly").querySelector<HTMLElement>('[data-act="delete-yes"]')?.click();
+  (p.row("hourly").querySelector('[data-act="delete-yes"]') as unknown as { click(): void } | null)?.click();
   await settle();
   out[1]?.reject(new Error("board_unreadable"));
   await settle();
