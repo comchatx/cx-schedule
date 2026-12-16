@@ -152,6 +152,12 @@ it("draws a row again when its card changes", async () => {
   expect(rows(p.document)[0]![2]).toEqual(["工作日 08:30", "09:59", "明天 08:30"]);
 });
 
+/** The line under a row whose press did not go through: its words and its role; null where none stands. */
+const bad = (p: { row: (id: string) => { querySelector(selector: string): { textContent: string | null; getAttribute(name: string): string | null } | null } | null }, id: string) => {
+  const line = p.row(id)?.querySelector(".tk-bad");
+  return line === null || line === undefined ? null : [line.textContent, line.getAttribute("role")];
+};
+
 /** A call held until the test answers it, as pi answers a command a while after the press. */
 function held(p: ReturnType<typeof page>) {
   const out: { resolve: (value: string) => void; reject: (error: Error) => void }[] = [];
@@ -360,18 +366,18 @@ it("says main's own line only where the call is refused, the row back as its car
   p.answer.next = () => Promise.reject(new Error("command_error: Task not found: weekday"));
   p.key("weekday", "switch")!.click();
   await settle();
-  expect(await p.said()).toBe("没有成功，请重试。");
+  expect(bad(p, "weekday")).toEqual(["没有成功，请重试。", "alert"]);
   expect(p.key("weekday", "switch")!.getAttribute("aria-checked")).toBe("true");
   p.answer.next = () => Promise.reject(new Error("box_not_running"));
   p.key("weekday", "run")!.click();
   await settle();
-  expect(await p.said()).toBe("没有成功，请重试。");
+  expect(bad(p, "weekday")).toEqual(["没有成功，请重试。", "alert"]);
   expect(p.row("weekday").querySelector(".hc-spin")).toBeNull();
   p.document.getElementById("said")!.textContent = "";
   p.answer.next = () => Promise.resolve("handled");
   p.key("weekday", "switch")!.click();
   await settle();
-  expect(await p.said()).toBe("");
+  expect([await p.said(), bad(p, "weekday")]).toEqual(["", null]);
 });
 
 it("on a board that cannot call a command the cards are drawn without keys and nothing is said; a scheduled row's press answered unavailable says main's line once, then the keys go", async () => {
@@ -387,7 +393,7 @@ it("on a board that cannot call a command the cards are drawn without keys and n
     await settle();
     expect(old.document.querySelector('.tk-keys [data-act]')).toBeNull();
     expect(old.row("one").querySelector(".hc-spin")).toBeNull();
-    expect(await old.said()).toBe("没有成功，请重试。");
+    expect([bad(old, "one"), await old.said()]).toEqual([["没有成功，请重试。", "alert"], ""]);
     expect(old.synced).toEqual([]);
   }
 });
@@ -570,8 +576,8 @@ it("a delete pi refuses keeps the row as its card stands and says main's line al
   expect(p.called).toEqual(["cron delete one"]);
   expect(p.row("one").querySelector(".tk-name")?.textContent).toBe("价格检查");
   expect(p.row("one").querySelector(".hc-ask")).toBeNull();
-  expect(await p.said()).toBe("没有成功，请重试。");
-  expect(heard).toEqual(["没有成功，请重试。"]);
+  expect(bad(p, "one")).toEqual(["没有成功，请重试。", "alert"]);
+  expect(heard).toEqual([]);
   expect(p.document.activeElement).toBe(p.row("one").querySelector('[data-act="delete"]'));
 });
 
@@ -612,7 +618,7 @@ it("on one's own board, in an organisation, the move key stands before ▶: the 
   (p.row("two").querySelector('[data-act="move"]') as unknown as { click(): void }).click();
   await settle();
   expect(p.row("two")).not.toBeNull();
-  expect(await p.said()).toBe("没有成功，请重试。");
+  expect(bad(p, "two")).toEqual(["没有成功，请重试。", "alert"]);
 });
 
 it("no move key where the board is the organisation's, where it says no organisation, or where it does not say which board it is", async () => {
@@ -1182,4 +1188,110 @@ it("until the tab's first read answers it is drawn loading, with main's 正在�
   await settle();
   expect(p.document.querySelector(".tk-sk")).toBeNull();
   expect(p.document.querySelector(".board-empty")?.textContent).toBe("后台任务会显示在这里。");
+});
+
+it("a switch or a delete refused late, with the board's reads failing after it, puts the row back as the last whole read had it", async () => {
+  const p = page([card("hourly", { name: "评论", schedule: { type: "cron", expr: "15 * * * *" }, next: at(3, 10, 15) })]);
+  await settle();
+  const out = held(p);
+  p.key("hourly", "switch")!.click();
+  await settle();
+  expect(p.key("hourly", "switch")!.getAttribute("aria-checked")).toBe("false");
+  // The board stops answering: every list after this fails, and the command comes back refused.
+  const unreadable = Promise.reject(new Error("board_unreadable"));
+  unreadable.catch(() => {});
+  listing.held = unreadable;
+  out[0]!.reject(new Error("board_unreadable"));
+  await settle();
+  expect(bad(p, "hourly")).toEqual(["没有成功，请重试。", "alert"]);
+  expect(p.key("hourly", "switch")!.getAttribute("aria-checked")).toBe("true");
+  p.row("hourly").querySelector<HTMLElement>('[data-act="delete"]')!.click();
+  await settle();
+  p.row("hourly").querySelector<HTMLElement>('[data-act="delete-yes"]')?.click();
+  await settle();
+  out[1]?.reject(new Error("board_unreadable"));
+  await settle();
+  expect([p.row("hourly")?.querySelector(".hc-spin"), p.row("hourly")?.querySelector('[data-act="delete"]')?.getAttribute("aria-disabled") ?? null]).toEqual([null, null]);
+});
+
+/** A row's look a seller reads: the switch, whether ▶ and × turn, the move's ring, and whether the row stands. */
+const look = (p: ReturnType<typeof page>, id: string) => {
+  const row = p.document.getElementById(`schedule-${id}.md`);
+  return row === null ? "gone" : [row.querySelector('[data-act="switch"]')?.getAttribute("aria-checked"), row.querySelectorAll(".hc-spin").length, row.querySelector('[data-act="delete"]')?.getAttribute("aria-disabled") ?? null].join(" ");
+};
+/** The press, through its question where it asks one. */
+async function pressKey(p: ReturnType<typeof page>, id: string, press: "switch" | "delete" | "run" | "move"): Promise<void> {
+  (p.row(id).querySelector(`[data-act="${press}"]`) as unknown as { click(): void }).click();
+  await settle();
+  if (press === "delete") { (p.row(id).querySelector('[data-act="delete-yes"]') as unknown as { click(): void }).click(); await settle(); }
+}
+
+for (const press of ["switch", "delete", "run", "move"] as const) {
+  for (const when of ["at once", "late, the board's reads failing after it"] as const) {
+    it(`a ${press} refused ${when} puts the row back as the last whole read had it, at once, and prints main's line under it`, async () => {
+      const p = page([card("one", { name: "价格检查" })], "zh", {}, true, { ...ORG, board: "own" });
+      await settle();
+      const before = look(p, "one");
+      const out = held(p);
+      await pressKey(p, "one", press);
+      if (when !== "at once") {
+        const unreadable = Promise.reject(new Error("board_unreadable"));
+        unreadable.catch(() => {});
+        listing.held = unreadable;
+      }
+      out[0]!.reject(new Error(when === "at once" ? "command_error: Task not found: one" : "board_unreadable"));
+      await settle();
+      expect(look(p, "one")).toBe(before);
+      expect(bad(p, "one")).toEqual(["没有成功，请重试。", "alert"]);
+    });
+  }
+  it(`a ${press} never answered keeps the row as pressed, the press still out, through a read of the tab`, async () => {
+    const p = page([card("one", { name: "价格检查" })], "zh", {}, true, { ...ORG, board: "own" });
+    await settle();
+    const before = look(p, "one");
+    held(p);
+    await pressKey(p, "one", press);
+    const pressed = look(p, "one");
+    await p.hear("files");
+    expect(look(p, "one")).toBe(pressed);
+    expect(press === "run" || pressed !== before).toBe(true);
+  });
+}
+
+it("two presses on one row, the first refused: the second stays drawn over the row until it is answered", async () => {
+  const p = page([card("one", { name: "价格检查" })]);
+  await settle();
+  const out = held(p);
+  await pressKey(p, "one", "switch");
+  await pressKey(p, "one", "switch");
+  expect(p.called).toEqual(["cron disable one", "cron enable one"]);
+  out[0]!.reject(new Error("board_unreadable"));
+  await settle();
+  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("true");
+  out[1]!.resolve("handled");
+  await settle();
+  expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("true");
+});
+
+it("prints the refused press's line under its row as an alert once: a draw after it keeps the line without the role, the next press and the next whole read take it away", async () => {
+  const p = page([card("one", { name: "Price check" }), card("two", { name: "Stock" })], "en");
+  await settle();
+  p.answer.next = () => Promise.reject(new Error("board_unreadable"));
+  p.key("one", "switch")!.click();
+  await settle();
+  expect([bad(p, "one"), bad(p, "two")]).toEqual([["That did not go through. Try again.", "alert"], null]);
+  // Drawn again for another row's press: the line stands, not said again.
+  p.key("two", "run")!.click();
+  await settle();
+  expect([bad(p, "one"), bad(p, "two")]).toEqual([["That did not go through. Try again.", null], ["That did not go through. Try again.", "alert"]]);
+  // The next press on the row takes its line away while it is out.
+  const out = held(p);
+  p.key("one", "switch")!.click();
+  await settle();
+  expect(bad(p, "one")).toBeNull();
+  out[0]!.resolve("handled");
+  await settle();
+  // The next whole read takes the other's away.
+  await p.hear("files");
+  expect([bad(p, "one"), bad(p, "two")]).toEqual([null, null]);
 });

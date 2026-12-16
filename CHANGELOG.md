@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.6
+
+- A switch, a delete, a run or a move that did not go through puts its row back at once as the last whole read of the tab had it, without waiting for another read: a board that refused the press and cannot be read either no longer leaves the row drawn as if the press had gone through (a switch drawn off, a ring where × stood) while the task stays as it was. A press that went through waits for the read after it, as before.
+- Such a press prints 「没有成功，请重试。」 / "That did not go through. Try again." under its row, in the form of the road's failure line, said once as an alert; the row's next press or the next whole read takes it away. Before, only a screen reader heard it.
+
 ## 0.10.5
 
 - The README's English says "task" for what cx keeps on a schedule, as its Chinese says 定时任务, and its sentence on when tasks run opens "Scheduled tasks run only while cx's computer is on".

@@ -18,6 +18,10 @@
   With no such card the list and its heading are not drawn.
   A task's row is `page/task-row.js`, the one copy cx Helpers' card draws too, taken in whole at the region marked `task-row.js`
   (`npm run fill`); edit that file, not the region.
+  The page says its states without words, as signed (「kz——签」 2026-12-03), with one exception written on 2026-12-16
+  (「lp——写」): a switch, a delete, a run or a move that did not go through prints main's line 「没有成功，请重试。」 / "That did not go
+  through. Try again." under its row, in the form of the road's `.road-bad`, said once as an alert, gone at the row's next press or the
+  next whole read; the row itself is drawn at once as the last whole read had it.
 -->
 <style>
   :root, [data-theme="light"] { --bad-line: #D8A398; }
@@ -83,6 +87,8 @@
   .tk-row { flex-wrap: wrap; align-items: flex-start; }
   .tk-row[data-state="running"] { border-color: var(--live-edge); }
   .tk-row[data-state="failed"] { border-color: var(--bad-line); }
+  /* A press that did not go through, under its row: one line in the form of the road's .road-bad (main's road.css). */
+  .tk-bad { flex: 0 0 100%; margin: var(--space-2) 0 0; color: var(--bad); font-size: var(--size-small); line-height: var(--leading-small); }
   .tk-row > .bp-words { gap: var(--space-1); min-width: 0; }
   .tk-name { margin: 0; padding-top: var(--space-1); display: flex; min-width: 0; overflow-wrap: normal; }
   .tk-name > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -557,8 +563,8 @@
       const attrs = { class: "bp-row tk-row", id: one.file, "data-state": standsAs, "data-fit": fit, "aria-labelledby": `${one.file}-name` };
       // On a card the facts follow the name for a reader and stand under the name and its keys across the row.
       const drawn = fit === "card"
-        ? h("li", attrs, h("div", { class: "bp-words" }, name), facts(one), h("div", { class: "tk-keys" }, keys), ask, shows && runsOf(one))
-        : h("li", attrs, h("div", { class: "bp-words" }, name, facts(one)), h("div", { class: "tk-keys" }, keys), ask, shows && runsOf(one));
+        ? h("li", attrs, h("div", { class: "bp-words" }, name), facts(one), h("div", { class: "tk-keys" }, keys), ask, failedLine(one), shows && runsOf(one))
+        : h("li", attrs, h("div", { class: "bp-words" }, name, facts(one)), h("div", { class: "tk-keys" }, keys), ask, failedLine(one), shows && runsOf(one));
       // Held at the press, the row and its facts both: on a narrow page the keys stand beside or under the facts, so the switch stays put too.
       const held = tall.get(one.file);
       if (held !== undefined) {
@@ -567,6 +573,17 @@
         if (facts !== null && held.facts !== undefined) Object.assign(facts.style, { boxSizing: "border-box", minHeight: `${String(held.facts)}px` });
       }
       return drawn;
+    }
+
+    /**
+     * The line under a row whose last press did not go through (`state.failed`, file → whether it was said): an alert where it is first
+     * drawn, so a reader hears it once; the page draws it again without the role until the row's next press or the next whole read.
+     */
+    function failedLine(one) {
+      const said = state.failed?.get(one.file);
+      if (said === undefined) return undefined;
+      state.failed.set(one.file, true);
+      return h("p", { class: "tk-bad", role: said ? undefined : "alert" }, w().notDone);
     }
 
     // A helper's face's two colours, for the 帮手 card's own faces: the one table both pages draw from.
@@ -659,7 +676,9 @@
   const onOrg = () => board?.context?.board === "organization";
 
   /** A task's row, its words and its times: `task-row.js`, as cx Helpers' card draws it too. */
-  const rows = window.cxTaskRow({ h, icon, zh, state: { asking, open, every, calling, settling }, keyed: () => keyed, press: (one, press) => pressOn(one, press),
+  /** The rows whose last press did not go through: file → whether its line was said (`task-row.js` `failedLine`). */
+  const failed = new Map();
+  const rows = window.cxTaskRow({ h, icon, zh, state: { asking, open, every, calling, settling, failed }, keyed: () => keyed, press: (one, press) => pressOn(one, press),
     draw: () => draw(), focusOn, say, page, context: () => board?.context, movable: true, fit: "page" });
   const w = () => ({ ...rows.words(), ...(zh() ? OWN.zh : OWN.en) });
 
@@ -699,7 +718,7 @@
   /** The package's own command, whose `move` the move key calls. */
   const COMMAND = "cx-schedule";
   /** A press that did not go through, whatever the reason, says so once; `unavailable` also takes the keys away: no command to call. */
-  const refused = (error) => { say(w().notDone); if (error?.message === "unavailable") keyed = false; };
+  const refused = (error) => { if (error?.message === "unavailable") keyed = false; };
   /**
    * A press's command. A command's ■ is pi-background's own `/bg kill <bgN>`, its × cx-background's `/cx-background remove <key>`, on the
    * seller's own pi. The move is the package's own (`/cx-schedule move <id>`), on the presser's pi. Any other is the scheduler's, on the
@@ -709,8 +728,8 @@
   /**
    * A press: the scheduler's command, called once on the seller's pi at the press itself, since the board refuses a command a page makes
    * later than a press; pi runs a row's commands in the order they come. A row takes each press as it comes, another of its presses out or
-   * not, and is drawn with each press out over its card; then, refused or not, the tab is read and the row drawn as that read says, with
-   * the presses still out over it. The cards follow the scheduler's file by the package's own watch of its folder, which the board's word
+   * not, and is drawn with each press out over its card; answered, the tab is read and the row drawn as that read says, with the presses
+   * still out over it; refused, the press leaves the row at once, which is drawn as the last whole read had it. The cards follow the scheduler's file by the package's own watch of its folder, which the board's word
    * that the files changed brings to the page. A refused command is said. A command's row takes one press at a time: answered, it waits
    * on its card (`settling`), and the answer is true once a read finds the card ended (■) or gone (×), false where SETTLE_MS passes first.
    */
@@ -720,8 +739,9 @@
     const mine = { press, done: false };
     calling.set(one.file, [...(calling.get(one.file) ?? []), mine]);
     draw();
+    if (task) failed.delete(one.file);
     let granted = true;
-    try { await board.command(...commandOf(one, press)); } catch (error) { granted = false; refused(error); }
+    try { await board.command(...commandOf(one, press)); } catch (error) { granted = false; refused(error); if (!task) say(w().notDone); }
     if (!task) {
       calling.delete(one.file);
       if (!granted) { draw(); return false; }
@@ -734,7 +754,16 @@
       await read();
       return settled;
     }
-    if (granted && (press === "delete" || press === "move")) gone.add(one.file);
+    // Refused, the press is no more than a press that did not happen: the row is drawn at once as the last whole read had it, and the
+    // next read settles it. A read may not come at all while the board that refused the press cannot be read either.
+    if (!granted) {
+      failed.set(one.file, false);
+      const left = (calling.get(one.file) ?? []).filter((each) => each !== mine);
+      if (left.length === 0) calling.delete(one.file); else calling.set(one.file, left);
+      draw();
+      return false;
+    }
+    if (press === "delete" || press === "move") gone.add(one.file);
     mine.done = true;
     answered.set(one.file, reads);
     // Answered once the first read begun after the answer has drawn the row: the one under way where it began after, else the next.
@@ -873,7 +902,7 @@
     }
     settle(settles());
     known = true;
-    if (missed) arm(); else { clearTimeout(again); again = null; }
+    if (missed) arm(); else { clearTimeout(again); again = null; failed.clear(); }
     draw();
   }
   board.on("files", read);

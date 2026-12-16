@@ -20,6 +20,8 @@
   .tk-row { flex-wrap: wrap; align-items: flex-start; }
   .tk-row[data-state="running"] { border-color: var(--live-edge); }
   .tk-row[data-state="failed"] { border-color: var(--bad-line); }
+  /* A press that did not go through, under its row: one line in the form of the road's .road-bad (main's road.css). */
+  .tk-bad { flex: 0 0 100%; margin: var(--space-2) 0 0; color: var(--bad); font-size: var(--size-small); line-height: var(--leading-small); }
   .tk-row > .bp-words { gap: var(--space-1); min-width: 0; }
   .tk-name { margin: 0; padding-top: var(--space-1); display: flex; min-width: 0; overflow-wrap: normal; }
   .tk-name > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -494,8 +496,8 @@
       const attrs = { class: "bp-row tk-row", id: one.file, "data-state": standsAs, "data-fit": fit, "aria-labelledby": `${one.file}-name` };
       // On a card the facts follow the name for a reader and stand under the name and its keys across the row.
       const drawn = fit === "card"
-        ? h("li", attrs, h("div", { class: "bp-words" }, name), facts(one), h("div", { class: "tk-keys" }, keys), ask, shows && runsOf(one))
-        : h("li", attrs, h("div", { class: "bp-words" }, name, facts(one)), h("div", { class: "tk-keys" }, keys), ask, shows && runsOf(one));
+        ? h("li", attrs, h("div", { class: "bp-words" }, name), facts(one), h("div", { class: "tk-keys" }, keys), ask, failedLine(one), shows && runsOf(one))
+        : h("li", attrs, h("div", { class: "bp-words" }, name, facts(one)), h("div", { class: "tk-keys" }, keys), ask, failedLine(one), shows && runsOf(one));
       // Held at the press, the row and its facts both: on a narrow page the keys stand beside or under the facts, so the switch stays put too.
       const held = tall.get(one.file);
       if (held !== undefined) {
@@ -504,6 +506,17 @@
         if (facts !== null && held.facts !== undefined) Object.assign(facts.style, { boxSizing: "border-box", minHeight: `${String(held.facts)}px` });
       }
       return drawn;
+    }
+
+    /**
+     * The line under a row whose last press did not go through (`state.failed`, file → whether it was said): an alert where it is first
+     * drawn, so a reader hears it once; the page draws it again without the role until the row's next press or the next whole read.
+     */
+    function failedLine(one) {
+      const said = state.failed?.get(one.file);
+      if (said === undefined) return undefined;
+      state.failed.set(one.file, true);
+      return h("p", { class: "tk-bad", role: said ? undefined : "alert" }, w().notDone);
     }
 
     // A helper's face's two colours, for the 帮手 card's own faces: the one table both pages draw from.
