@@ -3,6 +3,7 @@
 ## 0.10.7
 
 - A scheduled task cx runs itself shows 「正在运行」 / "Running now" from the moment it comes due until cx has answered it, then 「已完成」 / "Done" at the time cx finished. Before, a task that came due while cx was answering something else showed done at once, before cx had begun it. An answer that ends in an error, or that you stop, shows 「失败」 / "Failed".
+- A task cx runs itself is not started again while its last run is still waiting for cx or being answered: that time is passed over, as one that comes while cx's computer is off is. Before, a task due every ten minutes behind an hour of other work was answered six times.
 
 ## 0.10.6
 

@@ -78,8 +78,11 @@ export function runNotice(pi: ExtensionAPI): void {
       pi.events.emit(HELPER_RUN, request);
       if (request.taken === true) return { action: "handled" };
     }
+    const key = String(run.id);
+    // A run of a task whose run before is still waiting for cx or being answered is passed over, as a time missed while the computer is off.
+    if (answering?.key === key || handed.some((one) => one.key === key)) return { action: "handled" };
     const at = Date.now();
-    handed.push({ key: String(run.id), words: event.text, at });
+    handed.push({ key, words: event.text, at });
     say(String(run.id), "running", at);
     pi.sendMessage({ customType: RUN_TYPE, content: event.text, display: true }, { triggerTurn: true, deliverAs: "followUp" });
     return { action: "handled" };

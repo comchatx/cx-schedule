@@ -344,3 +344,39 @@ it("a run the seller stops while cx answers it is drawn as not done", async () =
     await pi.close();
   }
 }, 30_000);
+
+it("a task due again while its run waits behind cx's answer is not handed over again: one run waits, not five", async () => {
+  const hold = slow();
+  const pi = await box([runNotice, boardCards, hold.extension]);
+  try {
+    const id = await withTask(pi);
+    pi.faux.setResponses([
+      fauxAssistantMessage([fauxToolCall("slow", {})], { stopReason: "toolUse" }),
+      fauxAssistantMessage([fauxText("Your report is ready.")]),
+      fauxAssistantMessage([fauxText("$19.99, unchanged.")]),
+      fauxAssistantMessage([fauxText("Again.")]),
+    ]);
+    const busy = pi.session.prompt("make my weekly report");
+    await until(() => (hold.started() ? true : undefined), "cx at work");
+    const file = readdirSync(pi.data).find((one) => /^tasks-[0-9a-f]{64}\.json$/.test(one))!;
+    const count = (): number => (JSON.parse(readFileSync(join(pi.data, file), "utf8")) as { runCount: number }[])[0]!.runCount;
+    // Five times due while cx is busy: the scheduler hands each over and records each.
+    for (let n = 1; n <= 5; n++) {
+      await pi.session.prompt(`/cron run ${id}`);
+      await until(() => (count() === n ? true : undefined), `the scheduler's run ${n}`);
+    }
+    expect(lastOf(pi, id)?.status).toBe("running");
+    hold.finish();
+    await busy;
+    await answered(pi, "$19.99, unchanged.");
+    await new Promise((done) => setTimeout(done, 300));
+    const said = pi.session.messages as readonly Said[];
+    expect(said.filter((one) => one.role === "custom" && one.customType === RUN_TYPE)).toHaveLength(1);
+    await until(() => (lastOf(pi, id)?.status === "success" ? true : undefined), "the run done");
+    expect(said.some((one) => one.role === "assistant" && JSON.stringify(one.content).includes("Again."))).toBe(false);
+    expect(users(pi.session)).toEqual(["check my price every weekday at 8:30", "make my weekly report"]);
+    expect(JSON.parse(/^runs: (.+)$/m.exec(pi.cards()[`schedule-${id}.md`] ?? "")?.[1] ?? "[]").map((one: { status: string }) => one.status)).toEqual(["success"]);
+  } finally {
+    await pi.close();
+  }
+}, 30_000);
