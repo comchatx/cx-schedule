@@ -6,7 +6,8 @@
  * the presses, and hands them in.
  *
  * `host`: `h(tag, attrs, ...children)` and `icon(...paths)`, the page's own builders; `zh()`; `state`, the page's sets and maps by a card's
- * file (`asking`, `open`, `every`, `calling`, `settling`; `calling` holds each row's presses out, in the order pressed, as `{ press }`);
+ * file (`asking`, `open`, `every`, `calling`, `settling`; `calling` holds each row's presses out, in the order pressed, as `{ press }`;
+ * `failed`, where the page has one, each row whose last press did not go through, to whether its line has been said);
  * `keyed()`, whether the board lets the page call a command; `press(one, press)`, the page's press, sent at once and answering, granted
  * or not, once the row has been read again after its answer; `draw()`; `focusOn(one, selector)`; `say(words)`; `page`, the element the rows stand in;
  * `context()`, the board's context; `fit`: "page" for the 后台任务 page's row, "card" for a helper's card (the facts across the row under

@@ -1273,7 +1273,7 @@ it("two presses on one row, the first refused: the second stays drawn over the r
   expect(p.key("one", "switch")!.getAttribute("aria-checked")).toBe("true");
 });
 
-it("prints the refused press's line under its row as an alert once: a draw after it keeps the line without the role, the next press and the next whole read take it away", async () => {
+it("prints the refused press's line under its row as an alert once: a draw after it keeps the line without the role, the next press and its card changed take it away", async () => {
   const p = page([card("one", { name: "Price check" }), card("two", { name: "Stock" })], "en");
   await settle();
   p.answer.next = () => Promise.reject(new Error("board_unreadable"));
@@ -1291,7 +1291,70 @@ it("prints the refused press's line under its row as an alert once: a draw after
   expect(bad(p, "one")).toBeNull();
   out[0]!.resolve("handled");
   await settle();
-  // The next whole read takes the other's away.
+  // A read alone leaves the other's line to be read; its card changed takes it away.
   await p.hear("files");
-  expect([bad(p, "one"), bad(p, "two")]).toEqual([null, null]);
+  expect([bad(p, "one"), bad(p, "two")]).toEqual([null, ["That did not go through. Try again.", null]]);
+  await p.change(card("two", { name: "Stock", enabled: false }));
+  expect(bad(p, "two")).toBeNull();
+});
+
+/** The board's reads of one card failing while the rest are read, until the test lets them through. */
+function unreadable(p: ReturnType<typeof page>, file: string) {
+  const read = p.cxBoard["read"] as (file: string) => Promise<string>;
+  p.cxBoard["read"] = async (one: string) => { if (one === file) throw new Error("board_unreadable"); return read(one); };
+  return () => { p.cxBoard["read"] = read; };
+}
+
+for (const second of ["switch", "delete"] as const) {
+  it(`off granted with its card not read, then a ${second} on that row refused: said at once, and its line drawn as an alert when a read brings the row back`, async () => {
+    const price = card("price", { name: "Check the Buy Box price" });
+    const p = page([price], "en");
+    await settle();
+    const out = held(p);
+    await pressKey(p, "price", "switch");
+    await pressKey(p, "price", second);
+    expect(p.called).toEqual(["cron disable price", second === "switch" ? "cron enable price" : "cron delete price"]);
+    p.store.set(price.file, { text: cardText({ ...price, enabled: false }), modified: p.store.get(price.file)!.modified + 1 });
+    const back = unreadable(p, price.file);
+    out[0]!.resolve("handled");
+    await settle();
+    expect(p.document.getElementById(price.file)).toBeNull();
+    out[1]!.reject(new Error("command_error: refused"));
+    await settle();
+    expect([p.document.getElementById(price.file), await p.said()]).toEqual([null, "That did not go through. Try again."]);
+    back();
+    await p.hear("files");
+    expect([p.key("price", "switch")!.getAttribute("aria-checked"), bad(p, "price")]).toEqual(["false", ["That did not go through. Try again.", "alert"]]);
+    // Drawn, it stays through a read of the same card.
+    await p.hear("files");
+    expect(bad(p, "price")).toEqual(["That did not go through. Try again.", null]);
+  });
+}
+
+it("a refused press's line stays through a read begun before the refusal, even one that finds the card changed by an earlier press", async () => {
+  const one = card("one", { name: "Price check" });
+  const p = page([one], "en");
+  await settle();
+  const out = held(p);
+  await pressKey(p, "one", "switch");
+  out[0]!.resolve("handled");
+  await settle();
+  // A read under way: the list held; meanwhile the card changes and a second press is refused.
+  let release = (): void => {};
+  listing.held = new Promise<void>((done) => { release = done; });
+  p.store.set(one.file, { text: cardText({ ...one, enabled: false }), modified: p.store.get(one.file)!.modified + 1 });
+  void p.hear("files");
+  await settle();
+  await pressKey(p, "one", "switch");
+  out[1]!.reject(new Error("command_error: refused"));
+  await settle();
+  expect(bad(p, "one")).toEqual(["That did not go through. Try again.", "alert"]);
+  release();
+  listing.held = undefined;
+  await settle();
+  expect([p.key("one", "switch")!.getAttribute("aria-checked"), bad(p, "one")]).toEqual(["false", ["That did not go through. Try again.", null]]);
+  await p.hear("files");
+  expect(bad(p, "one")).toEqual(["That did not go through. Try again.", null]);
+  await p.change({ ...one, enabled: true });
+  expect(bad(p, "one")).toBeNull();
 });

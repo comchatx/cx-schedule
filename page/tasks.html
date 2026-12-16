@@ -20,8 +20,9 @@
   (`npm run fill`); edit that file, not the region.
   The page says its states without words, as signed (「kz——签」 2026-12-03), with one exception written on 2026-12-16
   (「lp——写」): a switch, a delete, a run or a move that did not go through prints main's line 「没有成功，请重试。」 / "That did not go
-  through. Try again." under its row, in the form of the road's `.road-bad`, said once as an alert, gone at the row's next press or the
-  next whole read; the row itself is drawn at once as the last whole read had it.
+  through. Try again." under its row, in the form of the road's `.road-bad`, said once as an alert, gone at the row's next press or when
+  its card has changed, never at a read alone; a row not drawn at the refusal has it said at once and drawn when a read draws the row.
+  The row itself is drawn at once as the last whole read had it.
 -->
 <style>
   :root, [data-theme="light"] { --bad-line: #D8A398; }
@@ -73,7 +74,8 @@
  * the presses, and hands them in.
  *
  * `host`: `h(tag, attrs, ...children)` and `icon(...paths)`, the page's own builders; `zh()`; `state`, the page's sets and maps by a card's
- * file (`asking`, `open`, `every`, `calling`, `settling`; `calling` holds each row's presses out, in the order pressed, as `{ press }`);
+ * file (`asking`, `open`, `every`, `calling`, `settling`; `calling` holds each row's presses out, in the order pressed, as `{ press }`;
+ * `failed`, where the page has one, each row whose last press did not go through, to whether its line has been said);
  * `keyed()`, whether the board lets the page call a command; `press(one, press)`, the page's press, sent at once and answering, granted
  * or not, once the row has been read again after its answer; `draw()`; `focusOn(one, selector)`; `say(words)`; `page`, the element the rows stand in;
  * `context()`, the board's context; `fit`: "page" for the 后台任务 page's row, "card" for a helper's card (the facts across the row under
@@ -678,6 +680,13 @@
   /** A task's row, its words and its times: `task-row.js`, as cx Helpers' card draws it too. */
   /** The rows whose last press did not go through: file → whether its line was said (`task-row.js` `failedLine`). */
   const failed = new Map();
+  /**
+   * Of each such row, the card it was drawn with when its line was first drawn (its listed time, unknown until then) and the reads begun
+   * before the refusal: the line goes when the row is pressed again or its card changes, never at a read alone, so it stays to be read.
+   */
+  const failedAt = new Map();
+  /** Each card's listed time, as last read. */
+  const stamps = new Map();
   const rows = window.cxTaskRow({ h, icon, zh, state: { asking, open, every, calling, settling, failed }, keyed: () => keyed, press: (one, press) => pressOn(one, press),
     draw: () => draw(), focusOn, say, page, context: () => board?.context, movable: true, fit: "page" });
   const w = () => ({ ...rows.words(), ...(zh() ? OWN.zh : OWN.en) });
@@ -717,7 +726,7 @@
   const VERBS = { run: "run", on: "enable", off: "disable", delete: "delete" };
   /** The package's own command, whose `move` the move key calls. */
   const COMMAND = "cx-schedule";
-  /** A press that did not go through, whatever the reason, says so once; `unavailable` also takes the keys away: no command to call. */
+  /** A command answered `unavailable` takes the keys away: there is no command to call. */
   const refused = (error) => { if (error?.message === "unavailable") keyed = false; };
   /**
    * A press's command. A command's ■ is pi-background's own `/bg kill <bgN>`, its × cx-background's `/cx-background remove <key>`, on the
@@ -730,7 +739,7 @@
    * later than a press; pi runs a row's commands in the order they come. A row takes each press as it comes, another of its presses out or
    * not, and is drawn with each press out over its card; answered, the tab is read and the row drawn as that read says, with the presses
    * still out over it; refused, the press leaves the row at once, which is drawn as the last whole read had it. The cards follow the scheduler's file by the package's own watch of its folder, which the board's word
-   * that the files changed brings to the page. A refused command is said. A command's row takes one press at a time: answered, it waits
+   * that the files changed brings to the page. A refused task's row prints main's line under it; a refused command's is said. A command's row takes one press at a time: answered, it waits
    * on its card (`settling`), and the answer is true once a read finds the card ended (■) or gone (×), false where SETTLE_MS passes first.
    */
   async function pressOn(one, press) {
@@ -738,7 +747,7 @@
     if (settling.has(one.file) || !keyed || (!task && calling.has(one.file))) return false;
     const mine = { press, done: false };
     calling.set(one.file, [...(calling.get(one.file) ?? []), mine]);
-    if (task) failed.delete(one.file);
+    if (task) { failed.delete(one.file); failedAt.delete(one.file); }
     draw();
     let granted = true;
     try { await board.command(...commandOf(one, press)); } catch (error) { granted = false; refused(error); if (!task) say(w().notDone); }
@@ -760,9 +769,12 @@
       // What the press said at once (▶'s 正在运行) did not happen: the line under the row says what did.
       hush();
       failed.set(one.file, false);
+      failedAt.set(one.file, { stamp: undefined, before: reads });
       const left = (calling.get(one.file) ?? []).filter((each) => each !== mine);
       if (left.length === 0) calling.delete(one.file); else calling.set(one.file, left);
       draw();
+      // A row not drawn (its card not read) keeps its line until a read draws it; the reader hears it now.
+      if (failed.get(one.file)) failedAt.get(one.file).stamp = stamps.get(one.file); else say(w().notDone);
       return false;
     }
     if (press === "delete" || press === "move") gone.add(one.file);
@@ -770,7 +782,7 @@
     answered.set(one.file, reads);
     // Answered once the first read begun after the answer has drawn the row: the one under way where it began after, else the next.
     await (current !== null && current.n > answered.get(one.file) ? current.done : read());
-    return granted;
+    return true;
   }
 
   // ---- A command's row: the command, its mark and start, how long, and ■ while at work or × once ended ----
@@ -890,9 +902,17 @@
       // A card not read keeps its last read, except a pressed row's: that is the card before the press.
       const card = raw === undefined ? (pressed.has(one.file) ? undefined : cards.get(one.file)) : readCard(one.file, raw);
       if (card !== undefined) now.set(one.file, card);
+      if (raw !== undefined) stamps.set(one.file, one.modified);
     }));
     cards.clear();
     for (const [file, card] of now) cards.set(file, card);
+    for (const file of [...stamps.keys()]) if (!now.has(file)) stamps.delete(file);
+    // A line drawn goes once its row's card has changed; a read begun before the refusal only names the card the row now shows.
+    for (const [file, at] of [...failedAt]) {
+      if (at.stamp === undefined || !now.has(file)) continue;
+      if (mine <= at.before) at.stamp = stamps.get(file);
+      else if (stamps.get(file) !== at.stamp) { failed.delete(file); failedAt.delete(file); }
+    }
     // A waited-on card that ended, or went: the row as the card now says, which is said.
     for (const [file, wait] of [...settling]) {
       const card = cards.get(file);
@@ -904,8 +924,9 @@
     }
     settle(settles());
     known = true;
-    if (missed) arm(); else { clearTimeout(again); again = null; failed.clear(); }
+    if (missed) arm(); else { clearTimeout(again); again = null; }
     draw();
+    for (const [file, at] of failedAt) if (at.stamp === undefined && failed.get(file)) at.stamp = stamps.get(file);
   }
   board.on("files", read);
   board.on("context", () => { root.lang = zh() ? "zh" : "en"; document.title = w().page; draw(); });
