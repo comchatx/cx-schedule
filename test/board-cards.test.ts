@@ -117,13 +117,13 @@ it("a named task's runs are its helper's: the runs it ended and the one at work;
     .toEqual([{ status: "error", at: next }, { status: "error", at: next }, { status: "paused", at: next }, undefined]);
 });
 
-it("reads back the ended runs of the named tasks' cards in a tab, not a task cx runs nor a run at work", () => {
+it("reads back the ended runs of each task's card in a tab, a named task's and a task cx runs, not a run at work", () => {
   const { tab } = tree({});
   mkdirSync(tab, { recursive: true });
   writeFileSync(join(tab, "schedule-a1.md"), '---\nkind: "task"\nrunner: "buy-box"\nruns: [{"status":"success","at":"2026-12-11T09:00:00.000Z"},{"status":"running","at":"2026-12-11T09:02:00.000Z"}]\n---\n');
   writeFileSync(join(tab, "schedule-b2.md"), '---\nkind: "task"\nrunner: "cx"\nruns: [{"status":"success","at":"2026-12-11T09:00:00.000Z"}]\n---\n');
   writeFileSync(join(tab, "notes.md"), "a seller's file");
-  expect([...readHelped(tab)]).toEqual([["a1", [{ status: "success", at: "2026-12-11T09:00:00.000Z" }]]]);
+  expect([...readHelped(tab)].sort()).toEqual([["a1", [{ status: "success", at: "2026-12-11T09:00:00.000Z" }]], ["b2", [{ status: "success", at: "2026-12-11T09:00:00.000Z" }]]]);
   expect([...readHelped(join(tab, "nowhere"))]).toEqual([]);
 });
 

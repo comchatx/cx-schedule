@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { conversationKey } from "../extensions/board-cards.js";
-import { isRun, RUN_TYPE, runNotice } from "../extensions/run-notice.js";
+import { isRun, RUN_STATE, RUN_TYPE, runNotice } from "../extensions/run-notice.js";
 import { scratch } from "./pi.js";
 
 afterEach(() => { vi.unstubAllEnvs(); });
@@ -34,13 +34,15 @@ it("a run's words are a task's prompt of this conversation, whose file shows it 
 function stand(data: string) {
   const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
   const sent: unknown[][] = [];
-  runNotice({ on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => { handlers.set(name, handler); }, sendMessage: (...args: unknown[]) => { sent.push(args); } } as never);
+  const said: unknown[][] = [];
+  runNotice({ on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => { handlers.set(name, handler); }, sendMessage: (...args: unknown[]) => { sent.push(args); },
+    events: { emit: (...args: unknown[]) => { said.push(args); } } } as never);
   const cwd = scratch();
   mkdirSync(join(cwd, ".pi"));
   writeFileSync(join(cwd, ".pi", "settings.json"), JSON.stringify({ "pi-scheduler": { dataDir: data } }));
   handlers.get("session_start")?.({ type: "session_start" }, { cwd, isProjectTrusted: () => true, sessionManager: { getSessionId: () => "conversation-a" } });
-  const input = (source: string, text: string) => handlers.get("input")?.({ type: "input", source, text }, {});
-  return { handlers, sent, input };
+  const input = (source: string, text: string) => handlers.get("input")?.({ type: "input", source, text }, { isIdle: () => true });
+  return { handlers, sent, said, input };
 }
 
 it("takes the scheduler's run and sends it again as the package's notice, which starts a turn", () => {
@@ -48,6 +50,7 @@ it("takes the scheduler's run and sends it again as the package's notice, which 
   const pi = stand(files({ [A]: [task({ lastStatus: "running" })] }));
   expect(pi.input("extension", PROMPT)).toEqual({ action: "handled" });
   expect(pi.sent).toEqual([[{ customType: RUN_TYPE, content: PROMPT, display: true }, { triggerTurn: true, deliverAs: "followUp" }]]);
+  expect(pi.said).toEqual([[RUN_STATE, { version: 1, key: "t-1", state: "running", at: expect.any(Number) }]]);
 });
 
 it("leaves the seller's own words theirs, the same words typed or sent by the app, and any other extension's message", () => {
