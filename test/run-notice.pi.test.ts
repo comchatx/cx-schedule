@@ -91,7 +91,7 @@ const helpers = (got: Record<string, unknown>[]) => (pi: ExtensionAPI): void => 
 };
 const assistants = (pi: Awaited<ReturnType<typeof box>>): number => (pi.session.messages as readonly Said[]).filter((one) => one.role === "assistant").length;
 
-it("a run whose prompt names a helper goes to that helper by cx-subagents, the rest its task, with no turn of cx's", async () => {
+it("a run whose prompt names a helper goes to that helper by cx-subagents, the rest its task and the task's name its title, with no turn of cx's", async () => {
   const got: Record<string, unknown>[] = [];
   const pi = await box([runNotice, helpers(got)]);
   try {
@@ -101,10 +101,36 @@ it("a run whose prompt names a helper goes to that helper by cx-subagents, the r
     await until(() => (got.length > 0 ? true : undefined), "the helper's request");
     await recorded(pi);
     await new Promise((done) => setTimeout(done, 300));
-    expect(got).toEqual([{ version: 1, agent: "buy-box", task: "Buy Box check of B0EXAMPLE1.", key: id, taken: true }]);
+    expect(got).toEqual([{ version: 1, agent: "buy-box", task: "Buy Box check of B0EXAMPLE1.", key: id, name: "Buy Box guard", taken: true }]);
     expect(assistants(pi)).toBe(before);
     expect((pi.session.messages as readonly Said[]).filter((one) => one.role === "custom")).toEqual([]);
     expect(users(pi.session)).toEqual(["guard B0EXAMPLE1's Buy Box every hour"]);
+  } finally {
+    await pi.close();
+  }
+}, 30_000);
+
+/** cx-subagents before it read a task's name: it takes a request by its version, agent and task alone, as `RunRequest` had them. */
+const helpersBefore = (got: Record<string, unknown>[]) => (pi: ExtensionAPI): void => {
+  pi.events.on(HELPER_RUN, (data) => {
+    const request = data as { version?: unknown; agent?: unknown; task?: unknown; key?: unknown; taken?: boolean };
+    if (request.version !== 1 || typeof request.agent !== "string" || typeof request.task !== "string") return;
+    request.taken = true;
+    got.push({ agent: request.agent, task: request.task, key: request.key });
+  });
+};
+
+it("a cx-subagents that reads no name takes the run as before: the helper's job, with no turn of cx's", async () => {
+  const got: Record<string, unknown>[] = [];
+  const pi = await box([runNotice, helpersBefore(got)]);
+  try {
+    const id = await withNamedTask(pi);
+    const before = assistants(pi);
+    await pi.session.prompt(`/cron run ${id}`);
+    await until(() => (got.length > 0 ? true : undefined), "the helper's request");
+    await recorded(pi);
+    expect(got).toEqual([{ agent: "buy-box", task: "Buy Box check of B0EXAMPLE1.", key: id }]);
+    expect(assistants(pi)).toBe(before);
   } finally {
     await pi.close();
   }

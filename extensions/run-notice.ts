@@ -9,7 +9,8 @@ export { RUN_STATE };
 export const RUN_TYPE = "cx-schedule.run";
 
 /**
- * cx-subagents' request to start a named helper's job, `{ version: 1, agent, task, key }`, the key the task's id, on the session's bus:
+ * cx-subagents' request to start a named helper's job, `{ version: 1, agent, task, key, name? }`, the key the task's id and the name the
+ * task's own, the job's title in the helper's list, on the session's bus:
  * it comes back `taken` where that package is installed (its `DEVELOPING.md`, "A job another package asks for").
  */
 export const HELPER_RUN = "cx-subagents:run:v1";
@@ -92,7 +93,8 @@ export function runNotice(pi: ExtensionAPI): void {
     const named = namedHelper(event.text);
     if (named !== undefined) {
       // The task's id is its key: a task already waiting for its helper is not added again.
-      const request: { version: 1; agent: string; task: string; key: string; taken?: boolean } = { version: 1, ...named, key: String(run.id) };
+      const name = typeof run.name === "string" && run.name.trim() !== "" ? run.name.trim() : undefined;
+      const request: { version: 1; agent: string; task: string; key: string; name?: string; taken?: boolean } = { version: 1, ...named, key: String(run.id), ...(name === undefined ? {} : { name }) };
       pi.events.emit(HELPER_RUN, request);
       if (request.taken === true) return { action: "handled" };
     }
