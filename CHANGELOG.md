@@ -3,6 +3,7 @@
 ## 0.10.8
 
 - A scheduled task that hands its work to a helper now gives the helper the task's own name, so the job is titled with it in the helper's list, as on the task's card. Before, the job was titled with the first line of the task's instructions. Jobs finished before keep their titles.
+- The skill says an `interval` task begins anew each time the scheduler loads, what a `cron` schedule can and cannot write, and how a standing interval moves to the clock with `scheduler_update`.
 
 ## 0.10.7
 
