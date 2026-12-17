@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.8
+
+- A scheduled task that hands its work to a helper now gives the helper the task's own name, so the job is titled with it in the helper's list, as on the task's card. Before, the job was titled with the first line of the task's instructions. Jobs finished before keep their titles.
+- The skill says an `interval` task begins anew each time the scheduler loads, what a `cron` schedule can and cannot write, and how a standing interval moves to the clock with `scheduler_update`.
+
 ## 0.10.7
 
 - A scheduled task cx runs itself shows 「正在运行」 / "Running now" from the moment it comes due until cx has answered it, then 「已完成」 / "Done" at the time cx finished. Before, a task that came due while cx was answering something else showed done at once, before cx had begun it. An answer that ends in an error, or that you stop, shows 「失败」 / "Failed".
