@@ -19,3 +19,11 @@ description: "Scheduled tasks in the seller's box - a recurring check, a task at
 - A run's `success` means pi took the turn, not that the work in it succeeded.
 - A task runs on the conversation's own model: the `model` a task records is not used.
 - The tasks live in `/tenant/.pi/pi-scheduler/`, where the box points the scheduler, so they outlast the box's stops.
+
+## A task a helper runs
+
+- A task whose prompt's first line is `helper: <name>`, the name in letters, digits, `.`, `_` and `-` and the word `helper` in lower case, names a helper; the rest of the prompt is its task.
+- Where cx-subagents is installed, each run of such a task goes to that helper as its job, the task's name the job's title, and cx takes no turn to start it.
+- Where cx-subagents is not installed, each run goes to cx as any run, its first line included.
+- The task's row on 定时任务 draws the helper's runs, as cx-subagents says them: waiting, at work, then done, paused or failed. The scheduler's own record of each hand-over is not drawn.
+- A run the helper could not start, as where no helper of that name is installed, is drawn failed; the task stays on and runs again at its next time.

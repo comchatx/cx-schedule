@@ -10,6 +10,7 @@ const A = conversationKey("conversation-a");
 const B = conversationKey("conversation-b");
 const ID = "3f1c2a9e-0000-4000-8000-000000000001";
 const CARD = `schedule-${ID}.md`;
+const SKILL = readFileSync(new URL("../skills/cx-schedule/SKILL.md", import.meta.url), "utf8");
 const T = "2026-12-03T08:30:00.000Z";
 const task = (more: Record<string, unknown> = {}) => ({
   id: ID, sessionId: "conversation-a", prompt: "Check the price of my top listing\nand tell me", type: "cron",
@@ -58,6 +59,8 @@ it("reads each row of the sheet's table from the task as the scheduler stores it
 it("names who runs a task: the helper its prompt's first line names, its name then from the task after that line; else cx", () => {
   expect(namedHelper("helper: buy-box\nBuy Box check of B0EXAMPLE1.\nThe seller's words are in featured-offer.md.")).toEqual({ agent: "buy-box", task: "Buy Box check of B0EXAMPLE1.\nThe seller's words are in featured-offer.md." });
   expect(namedHelper("helper:buy-box  \r\n\n  Check.")).toEqual({ agent: "buy-box", task: "Check." });
+  expect(SKILL).toContain("A task whose prompt's first line is `helper: <name>`, the name in letters, digits, `.`, `_` and `-` and the word `helper` in lower case, names a helper; the rest of the prompt is its task.");
+  expect(namedHelper("helper: my.helper_2-b\nCheck.")).toEqual({ agent: "my.helper_2-b", task: "Check." });
   for (const prompt of ["helper: buy-box", "helper: buy-box\n   ", "Helper: buy-box\nCheck.", "helper: buy box\nCheck.", "Check B0A.\nhelper: buy-box", 7]) expect(namedHelper(prompt)).toBeUndefined();
   const named = cardOf(task({ prompt: "helper: buy-box\nBuy Box check of B0EXAMPLE1.\nThe seller's words are in featured-offer.md." }));
   expect([named?.runner, named?.name]).toEqual(["buy-box", "Buy Box check of B0EXAMPLE1."]);
@@ -115,6 +118,12 @@ it("a named task's runs are its helper's: the runs it ended and the one at work;
   expect(cardOf(task({ runHistory: history }))!.runs).toHaveLength(3);
   expect([endedRun({ state: "failed", ended: next }), endedRun({ state: "stopped", ended: next }), endedRun({ state: "paused", ended: next }), endedRun({ state: "running", started: next })])
     .toEqual([{ status: "error", at: next }, { status: "error", at: next }, { status: "paused", at: next }, undefined]);
+  expect(SKILL).toContain("The task's row on 定时任务 draws the helper's runs, as cx-subagents says them: waiting, at work, then done, paused or failed. The scheduler's own record of each hand-over is not drawn.");
+  // A run its helper could not start is drawn failed, and the task is left on with its next time.
+  expect(endedRun({ state: "not-started", at: next })).toEqual({ status: "error", at: next });
+  const notStarted = cardOf({ ...named, nextRunAt: "2026-12-11T09:03:00.000Z" }, { now: { state: "not-started", at: next }, runs: [{ status: "error", at: next }] })!;
+  expect([notStarted.enabled, notStarted.next, notStarted.runs]).toEqual([true, "2026-12-11T09:03:00.000Z", [{ status: "error", at: next }]]);
+  expect(SKILL).toContain("A run the helper could not start, as where no helper of that name is installed, is drawn failed; the task stays on and runs again at its next time.");
 });
 
 it("reads back the ended runs of each task's card in a tab, a named task's and a task cx runs, not a run at work", () => {

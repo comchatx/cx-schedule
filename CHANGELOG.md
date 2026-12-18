@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.9
+
+- The skill says what a task whose prompt's first line is `helper: <name>` does: where cx-subagents is installed each run goes to that helper as its job with no turn of cx's, and without it to cx as any run; the task's row draws the helper's runs; and a run the helper could not start is drawn failed while the task stays on.
+
 ## 0.10.8
 
 - A scheduled task that hands its work to a helper now gives the helper the task's own name, so the job is titled with it in the helper's list, as on the task's card. Before, the job was titled with the first line of the task's instructions. Jobs finished before keep their titles.
