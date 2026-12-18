@@ -8,6 +8,7 @@ import { HELPER_RUN, RUN_TYPE, runNotice } from "../extensions/run-notice.js";
 import { box, until, users } from "./box.js";
 
 const PROMPT = "Check my top listing's price";
+const SKILL = readFileSync(new URL("../skills/cx-schedule/SKILL.md", import.meta.url), "utf8");
 type Said = { role: string; customType?: string; content?: unknown };
 
 /** A conversation in which cx made one task by the scheduler's own tool; its id, from the scheduler's file. */
@@ -105,6 +106,7 @@ it("a run whose prompt names a helper goes to that helper by cx-subagents, the r
     expect(assistants(pi)).toBe(before);
     expect((pi.session.messages as readonly Said[]).filter((one) => one.role === "custom")).toEqual([]);
     expect(users(pi.session)).toEqual(["guard B0EXAMPLE1's Buy Box every hour"]);
+    expect(SKILL).toContain("Where cx-subagents is installed, each run of such a task goes to that helper as its job, the task's name the job's title, and cx takes no turn to start it.");
   } finally {
     await pi.close();
   }
@@ -145,6 +147,7 @@ it("without cx-subagents, a run whose prompt names a helper goes to cx as any ru
     await answered(pi, "B0EXAMPLE1 holds the Buy Box.");
     await recorded(pi);
     expect((pi.session.messages as readonly Said[]).filter((one) => one.role === "custom").map((one) => [one.customType, one.content])).toEqual([[RUN_TYPE, NAMED]]);
+    expect(SKILL).toContain("Where cx-subagents is not installed, each run goes to cx as any run, its first line included.");
   } finally {
     await pi.close();
   }
