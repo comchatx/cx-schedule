@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { expect, it, vi } from "vitest";
-import { boardCards, HELPER_STATE } from "../extensions/board-cards.js";
-import { HELPER_RUN, RUN_TYPE, runNotice } from "../extensions/run-notice.js";
+import { boardCards, RUN_STATE } from "../extensions/board-cards.js";
+import { DUE, RUN_TYPE, runNotice } from "../extensions/run-notice.js";
 import { box, until, users } from "./box.js";
 
 const PROMPT = "Check my top listing's price";
@@ -86,13 +86,13 @@ async function withNamedTask(pi: Awaited<ReturnType<typeof box>>): Promise<strin
   const file = readdirSync(pi.data).find((one) => /^tasks-[0-9a-f]{64}\.json$/.test(one))!;
   return (JSON.parse(readFileSync(join(pi.data, file), "utf8")) as { id: string }[])[0]!.id;
 }
-/** cx-subagents as this package meets it on the bus: each request taken and noted. */
+/** A package that runs helpers, as this package meets it on the bus: each due task it knows taken and noted. */
 const helpers = (got: Record<string, unknown>[]) => (pi: ExtensionAPI): void => {
-  pi.events.on(HELPER_RUN, (data) => { const request = data as Record<string, unknown>; request["taken"] = true; got.push({ ...request }); });
+  pi.events.on(DUE, (data) => { const due = data as Record<string, unknown>; if (due["version"] !== 1) return; due["taken"] = { by: "stand-in" }; got.push({ ...due }); });
 };
 const assistants = (pi: Awaited<ReturnType<typeof box>>): number => (pi.session.messages as readonly Said[]).filter((one) => one.role === "assistant").length;
 
-it("a run whose prompt names a helper goes to that helper by cx-subagents, the rest its task and the task's name its title, with no turn of cx's", async () => {
+it("a run whose prompt names a helper is said due on this package's own event, whole, with its key and name, and a taker runs it with no turn of cx's", async () => {
   const got: Record<string, unknown>[] = [];
   const pi = await box([runNotice, helpers(got)]);
   try {
@@ -102,43 +102,41 @@ it("a run whose prompt names a helper goes to that helper by cx-subagents, the r
     await until(() => (got.length > 0 ? true : undefined), "the helper's request");
     await recorded(pi);
     await new Promise((done) => setTimeout(done, 300));
-    expect(got).toEqual([{ version: 1, agent: "buy-box", task: "Buy Box check of B0EXAMPLE1.", key: id, name: "Buy Box guard", taken: true }]);
+    expect(got).toEqual([{ version: 1, key: id, prompt: NAMED, name: "Buy Box guard", taken: { by: "stand-in" } }]);
     expect(assistants(pi)).toBe(before);
     expect((pi.session.messages as readonly Said[]).filter((one) => one.role === "custom")).toEqual([]);
     expect(users(pi.session)).toEqual(["guard B0EXAMPLE1's Buy Box every hour"]);
-    expect(SKILL).toContain("Where cx-subagents is installed, each run of such a task goes to that helper as its job, the task's name the job's title, and cx takes no turn to start it.");
+    expect(SKILL).toContain("Where an installed plugin runs helpers, each run of such a task goes to that helper as its job, the task's name the job's title, and cx takes no turn to start it.");
+    expect(SKILL).not.toMatch(/cx-subagents|cx-schedule:due|:v1/);
   } finally {
     await pi.close();
   }
 }, 30_000);
 
-/** cx-subagents before it read a task's name: it takes a request by its version, agent and task alone, as `RunRequest` had them. */
+/** A package that listens only to the name this package said before 0.11.0, as cx Helpers before 0.19.0 does: it takes what it hears there. */
 const helpersBefore = (got: Record<string, unknown>[]) => (pi: ExtensionAPI): void => {
-  pi.events.on(HELPER_RUN, (data) => {
-    const request = data as { version?: unknown; agent?: unknown; task?: unknown; key?: unknown; taken?: boolean };
-    if (request.version !== 1 || typeof request.agent !== "string" || typeof request.task !== "string") return;
-    request.taken = true;
-    got.push({ agent: request.agent, task: request.task, key: request.key });
-  });
+  pi.events.on("cx-subagents:run:v1", (data) => { const request = data as Record<string, unknown>; request["taken"] = true; got.push({ ...request }); });
 };
 
-it("a cx-subagents that reads no name takes the run as before: the helper's job, with no turn of cx's", async () => {
+it("a run whose prompt names a helper goes to cx, whole, where the only package that runs helpers listens to the name said before or knows another version", async () => {
   const got: Record<string, unknown>[] = [];
-  const pi = await box([runNotice, helpersBefore(got)]);
+  const later: Record<string, unknown>[] = [];
+  const pi = await box([runNotice, helpersBefore(got), (one: ExtensionAPI) => { one.events.on(DUE, (data) => { const due = data as Record<string, unknown>; later.push({ ...due }); if (due["version"] === 2) due["taken"] = { by: "later" }; }); }]);
   try {
     const id = await withNamedTask(pi);
-    const before = assistants(pi);
+    pi.faux.setResponses([fauxAssistantMessage([fauxText("B0EXAMPLE1 holds the Buy Box.")])]);
     await pi.session.prompt(`/cron run ${id}`);
-    await until(() => (got.length > 0 ? true : undefined), "the helper's request");
+    await answered(pi, "B0EXAMPLE1 holds the Buy Box.");
     await recorded(pi);
-    expect(got).toEqual([{ agent: "buy-box", task: "Buy Box check of B0EXAMPLE1.", key: id }]);
-    expect(assistants(pi)).toBe(before);
+    expect(got).toEqual([]);
+    expect(later.map((one) => [one["version"], one["key"], one["taken"]])).toEqual([[1, id, undefined]]);
+    expect((pi.session.messages as readonly Said[]).filter((one) => one.role === "custom").map((one) => [one.customType, one.content])).toEqual([[RUN_TYPE, NAMED]]);
   } finally {
     await pi.close();
   }
 }, 30_000);
 
-it("without cx-subagents, a run whose prompt names a helper goes to cx as any run, whole", async () => {
+it("with no package that runs helpers, a run whose prompt names a helper goes to cx as any run, whole", async () => {
   const pi = await box([runNotice]);
   try {
     const id = await withNamedTask(pi);
@@ -147,7 +145,7 @@ it("without cx-subagents, a run whose prompt names a helper goes to cx as any ru
     await answered(pi, "B0EXAMPLE1 holds the Buy Box.");
     await recorded(pi);
     expect((pi.session.messages as readonly Said[]).filter((one) => one.role === "custom").map((one) => [one.customType, one.content])).toEqual([[RUN_TYPE, NAMED]]);
-    expect(SKILL).toContain("Where cx-subagents is not installed, each run goes to cx as any run, its first line included.");
+    expect(SKILL).toContain("Where none is installed, each run goes to cx as any run, its first line included.");
   } finally {
     await pi.close();
   }
@@ -167,21 +165,21 @@ it("the same words not from this conversation's task stay where they were sent: 
   }
 }, 30_000);
 
-/** cx-subagents' line as this package meets it: the first job taken runs, the rest wait, and `finish` ends the running one and starts the next. */
+/** A taker's line for one helper as this package meets it: the first job taken runs, the rest wait, and `finish` ends the running one and starts the next. */
 function line() {
   const waiting: string[] = [];
   let running: { key: string; started: number } | undefined;
   let bus: ExtensionAPI["events"] | undefined;
-  const say = (key: string, state: string, at: number, started?: number): void => { bus!.emit(HELPER_STATE, { version: 1, key, agent: "buy-box", state, at, ...(started === undefined ? {} : { started }) }); };
+  const say = (key: string, state: string, at: number, started?: number): void => { bus!.emit(RUN_STATE, { version: 1, key, by: "buy-box", state, at, ...(started === undefined ? {} : { started }) }); };
   const take = (key: string): void => { running = { key, started: Date.now() }; say(key, "running", running.started); };
   return {
     extension: (pi: ExtensionAPI): void => {
       bus = pi.events;
-      pi.events.on(HELPER_RUN, (data) => {
+      pi.events.on(DUE, (data) => {
         const request = data as Record<string, unknown>;
-        request["taken"] = true;
+        request["taken"] = { by: "buy-box" };
         const key = String(request["key"]);
-        // One occurrence of a task at a time, as cx-subagents keeps it: one waiting or at work stands, and nothing new is said.
+        // One occurrence of a task at a time, as the taker keeps it: one waiting or at work stands, and nothing new is said.
         if (running?.key === key || waiting.includes(key)) return;
         if (running === undefined) { say(key, "waiting", Date.now()); take(key); } else { waiting.push(key); say(key, "waiting", Date.now()); }
       });
@@ -190,7 +188,7 @@ function line() {
   };
 }
 
-it("a helper's facts said alone, as at cx-subagents' start, are written on its tasks' cards before any run, and follow a rename", async () => {
+it("a helper's facts said alone on this package's state channel, as at a taker's start, are written on its tasks' cards before any run, and follow a rename", async () => {
   let bus: ExtensionAPI["events"] | undefined;
   const pi = await box([runNotice, boardCards, (one: ExtensionAPI) => { bus = one.events; }]);
   try {
@@ -201,9 +199,9 @@ it("a helper's facts said alone, as at cx-subagents' start, are written on its t
     await pi.session.prompt("guard B0A every hour");
     const whoOf = (): string | undefined => { const card = Object.entries(pi.cards()).find(([name]) => name.startsWith("schedule-"))?.[1]; return card === undefined ? undefined : /^who: (.+)$/m.exec(card)?.[1] ?? ""; };
     await until(() => (whoOf() === "" ? true : undefined), "the card, with no face");
-    bus!.emit(HELPER_STATE, { version: 1, agent: "buy-box", helper: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } });
+    bus!.emit(RUN_STATE, { version: 1, by: "buy-box", helper: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } });
     await until(() => (whoOf() === '{"title":{"zh":"购物车守护","en":"Buy Box guard"},"face":4}' ? true : undefined), "the face written");
-    bus!.emit(HELPER_STATE, { version: 1, agent: "buy-box", helper: { title: { zh: "购物车守护", en: "Featured offer" }, face: 4 } });
+    bus!.emit(RUN_STATE, { version: 1, by: "buy-box", helper: { title: { zh: "购物车守护", en: "Featured offer" }, face: 4 } });
     await until(() => (whoOf() === '{"title":{"zh":"购物车守护","en":"Featured offer"},"face":4}' ? true : undefined), "the new title written");
   } finally {
     await pi.close();

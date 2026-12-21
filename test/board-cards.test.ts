@@ -69,8 +69,9 @@ it("names who runs a task: the helper its prompt's first line names, its name th
   expect(cardText(cardOf(task())!)).toContain('\nrunner: "cx"\n');
 });
 
-it("reads a helper's facts from cx-subagents' report, on a run's state or alone, and writes them on that helper's tasks' cards only", () => {
+it("reads a helper's facts from a taker's report, on a run's state or alone, by `by` or the older `agent`, and writes them on that helper's tasks' cards only", () => {
   const facts = { version: 1, agent: "buy-box", helper: { title: { zh: " 购物车守护 ", en: "Buy Box guard" }, face: 4 } };
+  expect(helperFacts({ version: 1, by: "buy-box", helper: facts.helper })).toEqual({ agent: "buy-box", who: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } });
   expect(helperFacts(facts)).toEqual({ agent: "buy-box", who: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } });
   expect(helperFacts({ ...facts, key: "t1", state: "running", at: 1 })).toEqual({ agent: "buy-box", who: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } });
   for (const bad of [{ ...facts, version: 2 }, { ...facts, agent: "" }, { version: 1, agent: "buy-box" }, { ...facts, helper: { title: "Buy Box guard", face: 4 } }, { ...facts, helper: { title: { zh: "", en: "A" }, face: 4 } }, { ...facts, helper: { title: { zh: "A", en: "A" }, face: -1 } }, { ...facts, helper: { title: { zh: "A", en: "A" }, face: 1.5 } }, { ...facts, helper: { title: { zh: "A", en: "A" } } }, null]) {
@@ -118,7 +119,7 @@ it("a named task's runs are its helper's: the runs it ended and the one at work;
   expect(cardOf(task({ runHistory: history }))!.runs).toHaveLength(3);
   expect([endedRun({ state: "failed", ended: next }), endedRun({ state: "stopped", ended: next }), endedRun({ state: "paused", ended: next }), endedRun({ state: "running", started: next })])
     .toEqual([{ status: "error", at: next }, { status: "error", at: next }, { status: "paused", at: next }, undefined]);
-  expect(SKILL).toContain("The task's row on 定时任务 draws the helper's runs, as cx-subagents says them: waiting, at work, then done, paused or failed. The scheduler's own record of each hand-over is not drawn.");
+  expect(SKILL).toContain("The task's row on 定时任务 draws the helper's runs as that plugin says them: waiting (排队中), at work, then done, paused or failed. The scheduler's own record of each hand-over is not drawn.");
   // A run its helper could not start is drawn failed, and the task is left on with its next time.
   expect(endedRun({ state: "not-started", at: next })).toEqual({ status: "error", at: next });
   const notStarted = cardOf({ ...named, nextRunAt: "2026-12-11T09:03:00.000Z" }, { now: { state: "not-started", at: next }, runs: [{ status: "error", at: next }] })!;

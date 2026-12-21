@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-schedule",
-  "version": "0.10.9",
+  "version": "0.11.0",
   "description": "Lets cx do things for you at the times you set.",
   "license": "MIT",
   "author": "ComChatX",
@@ -37,11 +37,7 @@
     "section": "extensions",
     "order": 30,
     "builds": [
-      "@amaster.ai/pi-task-scheduler",
-      {
-        "on": "@comchatx/cx-subagents",
-        "need": "optional"
-      }
+      "@amaster.ai/pi-task-scheduler"
     ],
     "settings": {
       "pi-scheduler": {
