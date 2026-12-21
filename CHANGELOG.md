@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0
+
+- The task row's host moves from the page into `page/task-row.js` as `window.cxTaskRows`: reading the tab, each row's state, a task's presses and their refusals. The 后台任务 page draws through it and is drawn as before.
+- The rows are handed out as the part `cx-schedule-tasks` (`comchatx.parts`): `<cx-schedule-tasks runner="<helper>">` on another package's page draws that helper's tasks.
+- DEVELOPING says the part (where its page cannot read the tab or call `cron`, and which of its styles are its own), the 32 asks a page's frame has out, and what the due event leaves.
+
 ## 0.11.0
 
 - A run of a task whose prompt's first line is `helper: <name>` is said due on this package's own event, `cx-schedule:due:v1` `{ version: 1, key, prompt, name? }`, and a package that runs helpers takes it by setting `taken`. Before, it was sent as `cx-subagents:run:v1`. cx Helpers 0.19.0 and later takes it; with an older cx Helpers nothing does, and the task runs as cx's turn until cx Helpers is updated.

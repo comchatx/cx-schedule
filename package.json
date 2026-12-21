@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-schedule",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Lets cx do things for you at the times you set.",
   "license": "MIT",
   "author": "ComChatX",
@@ -33,6 +33,9 @@
           "rule": "evenodd"
         }
       ]
+    },
+    "parts": {
+      "cx-schedule-tasks": "page/task-row.js"
     },
     "section": "extensions",
     "order": 30,

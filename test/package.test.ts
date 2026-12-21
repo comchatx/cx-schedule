@@ -79,6 +79,11 @@ it("heads a scheduled run's notice 定时任务, the signed group name, by the t
   expect(readFileSync(join(ROOT, "extensions", "run-notice.ts"), "utf8")).toContain('export const RUN_TYPE = "cx-schedule.run";');
 });
 
+it("hands out its task rows as the part cx-schedule-tasks, the element page/task-row.js defines, its name the package's own and a dash", () => {
+  expect(manifest()["comchatx"]["parts"]).toEqual({ "cx-schedule-tasks": "page/task-row.js" });
+  expect(readFileSync(join(ROOT, "page", "task-row.js"), "utf8")).toContain('window.customElements.define("cx-schedule-tasks"');
+});
+
 it("the 后台任务 page's task rows are page/task-row.js, the one copy cx Helpers' card draws too, taken in whole at its marked region", () => {
   const page = readFileSync(join(ROOT, "page", "tasks.html"), "utf8");
   const start = "/* task-row.js: from here to its end mark, written by scripts/fill-task-row.mjs */\n";
