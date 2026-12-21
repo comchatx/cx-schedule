@@ -31,14 +31,11 @@ export function namedHelper(prompt: unknown): { readonly agent: string; readonly
   return named === null ? undefined : { agent: named[1]!, task: named[2]!.replace(/^\s+/, "") };
 }
 /**
- * How cx-subagents says a named helper's job stands, under the task's id: `{ version: 1, key, agent, state, at, started? }`. The scheduler
- * records a run as done when it hands the prompt over, so what the helper did with it is known only from here.
- */
-export const HELPER_STATE = "cx-subagents:run:v1:state";
-/**
- * A run cx answers itself, as this package sees it, said on the session's bus in the shape cx-subagents says a helper's:
- * `{ version: 1, key, state, at, started? }`, the key the task's id; `running` at the hand-over, then its end once cx has answered it:
- * `done`, `failed` where the answer ended in an error, `stopped` where the seller stopped it.
+ * How a task's run stands, said on the session's bus under the task's id: `{ version: 1, key, state, at, started?, by? }`. This package
+ * says the runs cx answers itself: `running` at the hand-over, then its end once cx has answered it: `done`, `failed` where the answer
+ * ended in an error, `stopped` where the seller stopped it. A package that took a due task says its run's states here, `by` the helper
+ * that runs it, since the scheduler records a run as done when it hands the prompt over. Such a package also says a runner's own facts
+ * here, with no task: `{ version: 1, by, helper: { title, face } }`.
  */
 export const RUN_STATE = "cx-schedule:run:v1:state";
 /**
@@ -46,7 +43,7 @@ export const RUN_STATE = "cx-schedule:run:v1:state";
  * since `started`; its run's end (`done`, `failed`, `stopped`, `paused`, `timeout`) with `started` and `ended`; or `not-started` at `at`.
  */
 export type HelperRun = { readonly state: string; readonly since?: string; readonly started?: string; readonly ended?: string; readonly at?: string };
-/** A state cx-subagents sends, as the card holds it; none where it does not read as one. */
+/** A run's state as the card holds it; none where it does not read as one. */
 export function helperRun(data: unknown): { readonly key: string; readonly run: HelperRun } | undefined {
   const said = typeof data === "object" && data !== null ? data as Record<string, unknown> : {};
   const key = said["key"], state = said["state"], at = said["at"], started = said["started"];
@@ -57,15 +54,15 @@ export function helperRun(data: unknown): { readonly key: string; readonly run: 
   if (state === "not-started") return { key, run: { state, at: iso(at) } };
   return { key, run: { state, ...(typeof started === "number" && Number.isFinite(started) ? { started: iso(started) } : {}), ended: iso(at) } };
 }
-/** A helper's own facts as cx-subagents reads them from the helper's file: the title it is shown by, in each language, and its face's number. */
+/** A runner's own facts: the title it is shown by, in each language, and its face's number. */
 export type Who = { readonly title: { readonly zh: string; readonly en: string }; readonly face: number };
 /**
- * The helper a report names and its facts, where it carries them: `helper: { title, face }`, on a run's state or alone, with no task
- * (`{ version: 1, agent, helper }`), as cx-subagents says them at its start and when a helper's file is made or changed.
+ * The helper a report names and its facts, where it carries them: `helper: { title, face }`, on a run's state or alone, with no task,
+ * the helper named by `by` (`agent` in reports before `by`).
  */
 export function helperFacts(data: unknown): { readonly agent: string; readonly who: Who } | undefined {
   const said = typeof data === "object" && data !== null ? data as Record<string, unknown> : {};
-  const agent = said["agent"], helper = said["helper"];
+  const agent = said["by"] ?? said["agent"], helper = said["helper"];
   if (said["version"] !== 1 || typeof agent !== "string" || agent === "" || typeof helper !== "object" || helper === null) return undefined;
   const { title, face } = helper as Record<string, unknown>;
   const named = typeof title === "object" && title !== null ? title as Record<string, unknown> : {};
@@ -119,7 +116,7 @@ export type Card = {
   readonly owner?: string;
   /** For a task run in a named helper, what the helper did with its last run, beside the scheduler's own `last`. */
   readonly helper?: HelperRun;
-  /** For a task run in a named helper, the helper's facts as cx-subagents last said them: its row draws the helper's face by them. */
+  /** For a task run in a named helper, the helper's facts as last said on the bus: its row draws the helper's face by them. */
   readonly who?: Who;
 };
 export type Run = { readonly status: "running" | "success" | "error" | "paused" | "resumed"; readonly at: string };
@@ -200,7 +197,7 @@ const runsOf = (task: Stored): Run[] => history(task).flatMap((one) => {
   return typeof one?.status === "string" && KEPT.has(one.status) && at !== undefined ? [{ status: one.status as Run["status"], at }] : [];
 });
 
-/** What a named task's helper did: its present run, as cx-subagents last said it, and the runs it ended, the oldest first. */
+/** What a named task's helper did: its present run, as last said on the bus, and the runs it ended, the oldest first. */
 export type Helped = { readonly now?: HelperRun; readonly runs: readonly Run[] };
 /** How many of a helper's ended runs a card keeps, as many as the scheduler keeps of a task's history. */
 const HELPED_KEPT = 25;
@@ -373,11 +370,11 @@ export function boardCards(pi: ExtensionAPI): void {
   if (process.env[CHILD] === "1") return;
   let watcher: FSWatcher | undefined;
   /**
-   * What each named task's helper did, by the task's id: its present run as cx-subagents said it, and its ended runs, read back at each
+   * What each named task's helper did, by the task's id: its present run as said on the bus, and its ended runs, read back at each
    * session start from the cards this package wrote, so a reload keeps them.
    */
   const helpers = new Map<string, Helped>();
-  /** Each helper's facts as cx-subagents last said them, by the helper's name: kept for the process, as cx-subagents says them again at its start. */
+  /** Each helper's facts as last said on the bus, by the helper's name: kept for the process, as a package that runs helpers says them again at its start. */
   const faces = new Map<string, Who>();
   let follow: (() => void) | undefined;
   const end = (): void => { watcher?.close(); watcher = undefined; follow = undefined; };
@@ -398,7 +395,6 @@ export function boardCards(pi: ExtensionAPI): void {
     helpers.set(said.key, { now, runs });
     follow?.();
   };
-  pi.events.on(HELPER_STATE, heard);
   pi.events.on(RUN_STATE, heard);
   pi.on("session_start", (_event, ctx) => {
     end();

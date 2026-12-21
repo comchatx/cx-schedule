@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0
+
+- A run of a task whose prompt's first line is `helper: <name>` is said due on this package's own event, `cx-schedule:due:v1` `{ version: 1, key, prompt, name? }`, and a package that runs helpers takes it by setting `taken`. Before, it was sent as `cx-subagents:run:v1`. cx Helpers 0.19.0 and later takes it; with an older cx Helpers nothing does, and the task runs as cx's turn until cx Helpers is updated.
+- The task's row hears its helper's runs and faces on `cx-schedule:run:v1:state` alone, the helper named by `by`.
+- The manifest no longer names cx Helpers as an optional build.
+- The skill says the `helper:` line as a fact of a task, and names no plugin and no event.
+
 ## 0.10.9
 
 - The skill says what a task whose prompt's first line is `helper: <name>` does: where cx-subagents is installed each run goes to that helper as its job with no turn of cx's, and without it to cx as any run; the task's row draws the helper's runs; and a run the helper could not start is drawn failed while the task stays on.
