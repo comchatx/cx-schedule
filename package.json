@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-schedule",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "Lets cx do things for you at the times you set.",
   "license": "MIT",
   "author": "ComChatX",
@@ -126,6 +126,7 @@
     "@earendil-works/pi-telemetry": "1.8.0"
   },
   "dependencies": {
-    "@amaster.ai/pi-shared": "0.1.45"
+    "@amaster.ai/pi-shared": "0.1.45",
+    "@comchatx/take-in": "0.1.0"
   }
 }

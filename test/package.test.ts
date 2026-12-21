@@ -45,14 +45,16 @@ it("names the scheduler as required for the Plugins page, and no plugin that run
   expect(manifest()["comchatx"]["builds"]).toEqual([SCHEDULER]);
   const scheduler = JSON.parse(readFileSync(join(ROOT, "node_modules", SCHEDULER, "package.json"), "utf8")) as { version: string; dependencies: Record<string, string> };
   expect(manifest()["devDependencies"][SCHEDULER]).toBe(scheduler.version);
-  expect(manifest()["dependencies"]).toEqual({ "@amaster.ai/pi-shared": scheduler.dependencies["@amaster.ai/pi-shared"] });
+  expect(manifest()["dependencies"]).toEqual({ "@amaster.ai/pi-shared": scheduler.dependencies["@amaster.ai/pi-shared"], "@comchatx/take-in": "0.1.0" });
+  // The take-in of the tab's old folder is the library's, pinned, installed with the package: no copy of it is packed.
+  expect((JSON.parse(readFileSync(join(ROOT, "node_modules", "@comchatx", "take-in", "package.json"), "utf8")) as { version: string }).version).toBe(manifest()["dependencies"]["@comchatx/take-in"]);
   expect(manifest()["bundleDependencies"]).toBeUndefined();
   expect(manifest()["pi"]).toEqual({ extensions: ["./extensions/board-cards.ts", "./extensions/run-notice.ts"], skills: ["./skills"], prompts: ["./prompts"] });
   expect(JSON.stringify(manifest())).not.toContain("pi-cron");
   const out = scratch();
   const answer = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--pack-destination", out], { cwd: ROOT, encoding: "utf8" })) as { files: { path: string }[] }[] | Record<string, { files: { path: string }[] }>;
   const [packed] = Array.isArray(answer) ? answer : Object.values(answer);
-  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/run-notice.ts", "extensions/take-in.ts", "package.json", "page/task-row.js", "page/tasks.html", "scripts/fill-task-row.mjs", ...readdirSync(join(ROOT, "prompts")).map((file) => `prompts/${file}`), "skills/cx-schedule/SKILL.md"].sort());
+  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/run-notice.ts", "package.json", "page/task-row.js", "page/tasks.html", "scripts/fill-task-row.mjs", ...readdirSync(join(ROOT, "prompts")).map((file) => `prompts/${file}`), "skills/cx-schedule/SKILL.md"].sort());
 }, 60_000);
 
 it("declares its page for the board's tab background-tasks, 后台任务 / Background tasks, the tab the extension writes its cards in, and the commands its page calls", () => {

@@ -4,7 +4,7 @@ import { uptime } from "node:os";
 import { basename, join } from "node:path";
 import { isProjectTrusted, loadPiSettings, resolveHome } from "@amaster.ai/pi-shared/settings";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { takeIn } from "./take-in.js";
+import { takeIn } from "@comchatx/take-in";
 
 /** The board's tab the package's page is declared for (`package.json`, `comchatx.board`). */
 export const TAB = "background-tasks";

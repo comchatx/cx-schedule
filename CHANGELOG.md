@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1
+
+- The take-in of the tab's old folder, `后台任务/` into `background-tasks/`, is the library `@comchatx/take-in` 0.1.0, a dependency npm installs with the package, in place of the copy this package held word for word with cx-subagents and the Buy Box guard. It moves the same files the same way.
+
 ## 0.12.0
 
 - The task row's host moves from the page into `page/task-row.js` as `window.cxTaskRows`: reading the tab, each row's state, a task's presses and their refusals. The 后台任务 page draws through it and is drawn as before.
