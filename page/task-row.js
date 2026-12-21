@@ -2,8 +2,9 @@
  * One scheduled task's row, as the 后台任务 page draws it: its card read, its name, how often, its last and next run, ▶, the switch, ×
  * after a question, and its runs under it at a press on its name. This file is the one copy: the package's own page and cx Helpers' card
  * (`@comchatx/cx-subagents`, each helper's 定时任务) take it in whole at the region marked `task-row.js` (`scripts/fill-task-row.mjs`), and
- * each repository's tests hold the region to this file. It defines `window.cxTaskRow(host)`; the page that calls it holds the state and
- * the presses, and hands them in.
+ * each repository's tests hold the region to this file. It defines `window.cxTaskRow(host)`, the row, for a page that holds the state
+ * and the presses and hands them in; `window.cxTaskRows(…)`, the host that holds them, reads the tab and draws the rows (the package's own
+ * page draws through it); and the part `cx-schedule-tasks`, that host in an element another package's page places.
  *
  * `host`: `h(tag, attrs, ...children)` and `icon(...paths)`, the page's own builders; `zh()`; `state`, the page's sets and maps by a card's
  * file (`asking`, `open`, `every`, `calling`, `settling`; `calling` holds each row's presses out, in the order pressed, as `{ press }`;
@@ -523,4 +524,271 @@
     // A helper's face's two colours, for the 帮手 card's own faces: the one table both pages draw from.
     return { pair, token, words: w, readTask, factsOf, pressedAs, standing, sorted: placed, span, rowTime, everyWords, ring, stepMark, fact, age, tick, waits, busyWith, handOn, shown, row };
   };
+
+  /** An element with its attributes and children, as the rows build theirs; `on…` is a listener. */
+  const h = (tag, attrs, ...children) => {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs ?? {})) {
+      if (value === undefined || value === null || value === false) continue;
+      if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+      else node.setAttribute(key, value === true ? "" : String(value));
+    }
+    for (const child of children.flat(Infinity)) if (child !== undefined && child !== null && child !== false) node.append(child);
+    return node;
+  };
+  const icon = (...paths) => {
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "icon"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+    for (const d of paths) { const path = document.createElementNS(NS, "path"); path.setAttribute("d", d); svg.append(path); }
+    return svg;
+  };
+  /** The scheduler's own words for each key (`/cron run|enable|disable <id>`). */
+  const VERBS = { run: "run", on: "enable", off: "disable", delete: "delete" };
+  /** The package's own command, whose `move` the move key calls. */
+  const COMMAND = "cx-schedule";
+  /**
+   * A read that fails, its list or a card it needs, reads again AGAIN_MS later. One list and a read of each card are each a job of their
+   * own on the computer, bounded at 10 s there: a few seconds apart, a computer that answers slowly is not asked faster than it answers.
+   */
+  const AGAIN_MS = 3000;
+
+  /**
+   * The rows' host: it reads the tab's task cards, holds each row's state, presses a key through the board and draws the rows into
+   * `where`. `window.cxTaskRows({ where, runner?, tab?, … })` answers `{ rows, start, read, draw, … }`; `start()` draws and reads.
+   *
+   * `runner`: the helper whose tasks alone are drawn; every task where none is given. `tab`: the tab its cards are read from, the page's
+   * own where none is given. `fit`: as `cxTaskRow`'s. `say(words)`: what a reader hears; `movable`: whether the move key may stand.
+   * The 后台任务 page adds its own cards beside the tasks: `files(file)`, which of the tab's files are read; `card(file, raw, facts)`, how
+   * one is read; `draw(all, known)`, the page itself, drawn from every card read; `heard()`, after each read; `told()`, at a change of context.
+   */
+  window.cxTaskRows = (given) => {
+    const board = window.cxBoard;
+    const root = document.documentElement;
+    const zh = () => !/^en\b/i.test(root.dataset.locale || board?.context?.locale || root.lang);
+    const { where, runner, tab } = given;
+    const say = given.say ?? (() => {});
+    const list = () => (tab === undefined ? board.list() : board.list({ tab }));
+    const readOne = (file) => (tab === undefined ? board.read(file) : board.read({ tab, file }));
+    const isOurs = given.files ?? ((file) => file.startsWith("schedule-"));
+
+    const cards = new Map();
+    /**
+     * The rows with presses out, each row's in the order pressed (`{ press, done }`, `done` once answered): the row is drawn with each over
+     * its card until the read after its answer. A task's row takes its next press meanwhile.
+     */
+    const calling = new Map();
+    /**
+     * The rows whose press pi answered, each with the last read begun before that answer: the first read begun after it draws the row as
+     * it reads it, and never as the card read before the press.
+     */
+    const answered = new Map();
+    /** Whether a read of the tab has answered: until one has, the rows are drawn loading, never empty. */
+    let known = false;
+    /** Whether the board lets the page call a command; one that cannot leaves the cards without keys. */
+    let keyed = typeof board?.command === "function";
+    /** The tasks asked about before a delete, the tasks whose runs are open, and those showing all of them. */
+    const asking = new Set(), open = new Set(), every = new Set();
+    /** The tasks pi deleted or moved whose card is still listed: not drawn again in between. */
+    const gone = new Set();
+    /** Rows waiting on their card after an answer, by file (the 后台任务 page's commands). */
+    const settling = new Map();
+    /** The rows whose last press did not go through: file → whether its line was said (`cxTaskRow`'s `failedLine`). */
+    const failed = new Map();
+    /**
+     * Of each such row, the card it was drawn with when its line was first drawn (its listed time, unknown until then) and the reads begun
+     * before the refusal: the line goes when the row is pressed again or its card changes, never at a read alone, so it stays to be read.
+     */
+    const failedAt = new Map();
+    /** Each card's listed time, as last read. */
+    const stamps = new Map();
+    const focusOn = (one, selector) => document.getElementById(one.file)?.querySelector(selector)?.focus({ preventScroll: true });
+    /** Which board the page is on, as the board says (`context.board`). */
+    const onOrg = () => board?.context?.board === "organization";
+    /** A command answered `unavailable` takes the keys away: there is no command to call. */
+    const refused = (error) => { if (error?.message === "unavailable") keyed = false; };
+
+    const rows = window.cxTaskRow({ h, icon, zh, state: { asking, open, every, calling, settling, failed }, keyed: () => keyed, press: (one, press) => press_(one, press),
+      draw: () => draw(), focusOn, say, page: where, context: () => board?.context, movable: given.movable === true, fit: given.fit });
+
+    /**
+     * A key's command. The move is the package's own (`/cx-schedule move <id>`), on the presser's pi. Any other is the scheduler's, on the
+     * pi of the person whose conversation holds the task: on the organisation's board its card's `owner`.
+     */
+    const commandOf = (one, press) => (press === "move" ? [COMMAND, `move ${one.id}`] : ["cron", `${VERBS[press]} ${one.id}`, ...(onOrg() && one.owner !== undefined ? [{ person: one.owner }] : [])]);
+    /**
+     * A press: the scheduler's command, called once on the seller's pi at the press itself, since the board refuses a command a page makes
+     * later than a press; pi runs a row's commands in the order they come. A row takes each press as it comes, another of its presses out or
+     * not, and is drawn with each press out over its card; answered, the tab is read and the row drawn as that read says, with the presses
+     * still out over it; refused, the press leaves the row at once, which is drawn as the last whole read had it, with main's line under
+     * it. The cards follow the scheduler's file by the package's own watch of its folder, which the board's word that the files changed
+     * brings to the page.
+     */
+    async function press_(one, press) {
+      if (settling.has(one.file) || !keyed) return false;
+      const mine = { press, done: false };
+      calling.set(one.file, [...(calling.get(one.file) ?? []), mine]);
+      failed.delete(one.file); failedAt.delete(one.file);
+      draw();
+      let granted = true;
+      try { await board.command(...commandOf(one, press)); } catch (error) { granted = false; refused(error); }
+      // Refused, the press is no more than a press that did not happen: the row is drawn at once as the last whole read had it, and the
+      // next read settles it. A read may not come at all while the board that refused the press cannot be read either.
+      if (!granted) {
+        // What the press said at once (▶'s 正在运行) did not happen: the line under the row says what did.
+        say("");
+        failed.set(one.file, false);
+        failedAt.set(one.file, { stamp: undefined, before: reads });
+        const left = (calling.get(one.file) ?? []).filter((each) => each !== mine);
+        if (left.length === 0) calling.delete(one.file); else calling.set(one.file, left);
+        draw();
+        // A row not drawn (its card not read) keeps its line until a read draws it; the reader hears it now.
+        if (failed.get(one.file)) failedAt.get(one.file).stamp = stamps.get(one.file); else say(rows.words().notDone);
+        return false;
+      }
+      if (press === "delete" || press === "move") gone.add(one.file);
+      mine.done = true;
+      answered.set(one.file, reads);
+      // Answered once the first read begun after the answer has drawn the row: the one under way where it began after, else the next.
+      await (current !== null && current.n > answered.get(one.file) ? current.done : read());
+      return true;
+    }
+
+    /** The rows alone, where no page draws itself: a helper's tasks, or every task, in their places; nothing until the first read. */
+    const drawRows = (all) => {
+      if (!known) return;
+      const tasks = all.filter((one) => one.type === "schedule" && (runner === undefined || one.runner === runner));
+      where.replaceChildren(...rows.sorted(tasks).map((one) => rows.row(one)));
+    };
+    function draw() {
+      const focused = document.activeElement;
+      const held = focused?.closest?.(".tk-row") ? { file: focused.closest(".tk-row").id, act: focused.dataset.act } : undefined;
+      // A card with an owner is the organisation's: drawn on its board alone, never as one's own.
+      const all = [...cards.values()].filter((one) => !gone.has(one.file) && (one.owner === undefined || onOrg())).map((one) => (one.type === "schedule" ? rows.shown(one) : one)).filter(Boolean);
+      (given.draw ?? drawRows)(all, known);
+      if (held?.act) {
+        const again = document.getElementById(held.file)?.querySelector(`[data-act="${held.act}"]`);
+        (again ?? document.getElementById(held.file)?.querySelector('[data-act="switch"]'))?.focus({ preventScroll: true });
+      }
+    }
+
+    // ---- Reading the tab: every card file of this package's, again when the board says its files changed ----
+    /**
+     * One read at a time. A read asked while one is under way is the one read after it, shared by every caller and every word from the
+     * board meanwhile, so each change told is read once more and no more. `reads` counts the reads begun; `current` is the read under way.
+     * A read that fails arms one timer if none is armed; a whole read disarms it. Every ask (the opening, an answer, the board's word that
+     * the files changed) starts a read or waits on the next, so only a failed read leaves the rows short.
+     */
+    let reads = 0;
+    let current = null;
+    let next = null;
+    let again = null;
+    const arm = () => { again ??= setTimeout(() => { again = null; read(); }, AGAIN_MS); };
+    function read() {
+      if (current === null) return begin();
+      const after = () => { next = null; return begin(); };
+      next ??= current.done.then(after, after);
+      return next;
+    }
+    function begin() {
+      const n = ++reads;
+      const done = pass(n).finally(() => { if (current?.n === n) current = null; });
+      current = { n, done };
+      return done;
+    }
+    async function pass(mine) {
+      // The rows this read is the first after their press's answer: drawn as it finds them, never from the card read before the press.
+      const settles = () => [...answered].filter(([, before]) => mine > before).map(([file]) => file);
+      const settle = (files) => {
+        for (const file of files) {
+          answered.delete(file);
+          const left = (calling.get(file) ?? []).filter((each) => !each.done);
+          if (left.length === 0) calling.delete(file); else calling.set(file, left);
+        }
+      };
+      let listed;
+      // A list not read keeps every row as drawn, each press out still over its card, until a read finds the tab.
+      try { listed = await list(); } catch { arm(); return; }
+      const ours = listed.filter((one) => isOurs(one.file) && one.file.endsWith(".md"));
+      for (const file of gone) if (!ours.some((one) => one.file === file)) gone.delete(file);
+      const pressed = new Set(settles());
+      const now = new Map();
+      // A card not read is left out of this read, or kept as last read, so the rest are drawn; the read is not whole.
+      let missed = false;
+      await Promise.all(ours.map(async (one) => {
+        let raw;
+        try { raw = await readOne(one.file); } catch { raw = undefined; missed = true; }
+        // A card not read keeps its last read, except a pressed row's: that is the card before the press.
+        const card = raw === undefined ? (pressed.has(one.file) ? undefined : cards.get(one.file))
+          : given.card === undefined ? rows.readTask(one.file, raw) : given.card(one.file, raw, rows.factsOf(raw));
+        if (card !== undefined) now.set(one.file, card);
+        if (raw !== undefined) stamps.set(one.file, one.modified);
+      }));
+      cards.clear();
+      for (const [file, card] of now) cards.set(file, card);
+      for (const file of [...stamps.keys()]) if (!now.has(file)) stamps.delete(file);
+      // A line drawn goes once its row's card has changed; a read begun before the refusal only names the card the row now shows.
+      for (const [file, at] of [...failedAt]) {
+        if (at.stamp === undefined || !now.has(file)) continue;
+        if (mine <= at.before) at.stamp = stamps.get(file);
+        else if (stamps.get(file) !== at.stamp) { failed.delete(file); failedAt.delete(file); }
+      }
+      given.heard?.();
+      settle(settles());
+      known = true;
+      if (missed) arm(); else { clearTimeout(again); again = null; }
+      draw();
+      for (const [file, at] of failedAt) if (at.stamp === undefined && failed.get(file)) at.stamp = stamps.get(file);
+    }
+    function start() {
+      board.on("files", read);
+      board.on("context", () => { given.told?.(); draw(); });
+      draw();
+      read();
+      // Each time under way ticks on its own, the row left as it is.
+      setInterval(() => rows.tick(where), 1000);
+    }
+    return { rows, h, icon, zh, board, cards, calling, settling, asking, focusOn, onOrg, refused, keyed: () => keyed, press: press_, read, draw, start };
+  };
+
+  /**
+   * The rows as a part another package's page places (`comchatx.parts`): `<cx-schedule-tasks runner="<helper>">` draws that helper's
+   * tasks, read from this package's tab, and every task where it names none; `fit="card"` fits them to a card. It runs as its page's own
+   * script, so its keys go through that page's board and call the commands that page's package declares. Drawn once, however often the
+   * element is put back.
+   */
+  const TAB = "background-tasks";
+  const PART_CSS = `
+  cx-schedule-tasks { display: block; --bad-line: #D8A398; }
+  [data-theme="dark"] cx-schedule-tasks { --bad-line: #714F46; }
+  cx-schedule-tasks > .bp-rows { margin: 0; }
+  cx-schedule-tasks .unseen { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  cx-schedule-tasks .hc-spin { display: inline-block; width: var(--size-caption); height: var(--size-caption); border: 1.5px solid var(--live-edge); border-top-color: var(--ink); border-radius: var(--radius-round); }
+  cx-schedule-tasks .hc-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--space-7); height: var(--space-7); padding: 0; border: none; border-radius: var(--radius-round); background: none; color: var(--quiet); }
+  cx-schedule-tasks .hc-mark:hover:not(:disabled) { color: var(--ink); }
+  cx-schedule-tasks .hc-mark > .icon { width: var(--size-body); height: var(--size-body); }
+  cx-schedule-tasks .hc-ask { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); }
+  cx-schedule-tasks .hc-ask > p { flex: 1 1 14rem; margin: 0; font-size: var(--size-small); line-height: var(--leading-small); overflow-wrap: anywhere; }
+  cx-schedule-tasks .hc-ask > div { display: flex; gap: var(--space-4); margin-inline-start: auto; }
+  `;
+  if (window.customElements !== undefined && window.customElements.get("cx-schedule-tasks") === undefined) {
+    window.customElements.define("cx-schedule-tasks", class extends window.HTMLElement {
+      connectedCallback() {
+        if (this.dataset.drawn !== undefined) return;
+        this.dataset.drawn = "";
+        if (document.getElementById("cx-schedule-tasks-style") === null) {
+          const style = document.createElement("style");
+          style.id = "cx-schedule-tasks-style";
+          style.textContent = PART_CSS;
+          document.head.append(style);
+        }
+        const rowsAt = h("ul", { class: "bp-rows" });
+        const said = h("span", { class: "unseen", role: "status" });
+        this.append(rowsAt, said);
+        let saying;
+        const say = (words) => { clearTimeout(saying); said.textContent = ""; if (words !== "") saying = setTimeout(() => { said.textContent = words; }, 50); };
+        window.cxTaskRows({ where: rowsAt, runner: this.getAttribute("runner") ?? undefined, tab: this.getAttribute("tab") ?? TAB,
+          fit: this.getAttribute("fit") === "card" ? "card" : "page", say }).start();
+      }
+    });
+  }
 })();
