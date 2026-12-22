@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { boardCards, cardOf, cardText, helperFacts, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, readCard, helperRun, endedRun, readHelped, type Run, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
+import { boardCards, cardOf, cardText, helperFacts, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, readCard, helperRun, endedRun, readHelped, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
 import { scratch } from "./pi.js";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -118,12 +118,11 @@ it("a named task's runs are its helper's: the runs it ended and the one at work;
   expect(cardOf(named)!.runs).toEqual([]);
   expect(cardOf(task({ runHistory: history }))!.runs).toHaveLength(3);
   expect([endedRun({ state: "failed", ended: next }), endedRun({ state: "stopped", ended: next }), endedRun({ state: "paused", ended: next }), endedRun({ state: "running", started: next })])
-    .toEqual([{ status: "error", at: next }, { status: "stopped", at: next }, { status: "paused", at: next }, undefined]);
-  // A task cx runs itself: its last is the last run's end, called what it was, and never a pause's.
-  const own = (...runs: Run[]) => cardOf(task(), { runs })!.last;
-  const stopped: Run = { status: "stopped", at: next }, pause: Run = { status: "paused", at: next };
-  expect([own(done, stopped), own(done, pause), own(stopped, pause), own(pause)]).toEqual([stopped, done, stopped, undefined]);
-  expect(SKILL).toContain("The task's row on 定时任务 draws the helper's runs as that plugin says them: waiting (排队中), at work, then done, stopped, paused or failed. The scheduler's own record of each hand-over is not drawn.");
+    .toEqual([{ status: "error", at: next }, { status: "error", at: next }, { status: "paused", at: next }, undefined]);
+  // A task cx runs itself: its last is the last run's end, and never a pause's.
+  const pause = { status: "paused" as const, at: next };
+  expect([cardOf(task(), { runs: [done, pause] })!.last, cardOf(task(), { runs: [pause] })!.last]).toEqual([done, undefined]);
+  expect(SKILL).toContain("The task's row on 定时任务 draws the helper's runs as that plugin says them: waiting (排队中), at work, then done, paused or failed. The scheduler's own record of each hand-over is not drawn.");
   // A run its helper could not start is drawn failed, and the task is left on with its next time.
   expect(endedRun({ state: "not-started", at: next })).toEqual({ status: "error", at: next });
   const notStarted = cardOf({ ...named, nextRunAt: "2026-12-11T09:03:00.000Z" }, { now: { state: "not-started", at: next }, runs: [{ status: "error", at: next }] })!;

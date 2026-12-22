@@ -3,7 +3,6 @@
 ## 0.13.1
 
 - 后台任务 shows every scheduled task and background command. With more than 32 of them, the rest did not show, scheduled tasks first; the tasks themselves ran as before.
-- A run the seller stopped reads 已停止 / Stopped with its own mark, and no longer 失败 / Failed. Runs already listed as failed stay so.
 - A task keeps showing its last result when its helper is paused.
 
 ## 0.13.0

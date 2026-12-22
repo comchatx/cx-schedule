@@ -220,28 +220,27 @@ it("the reviewer's projection: a handoff skipped at 13:57 and the helper's end a
   expect(expanded("plain1")[0]).toContain(hm(skipped));
 });
 
-it("a named task's runs are drawn as the card holds them, its helper's: the run waiting in its helper's line as queued, ended runs done, failed, 已停止 or 已暂停, its last result the last run's and never a pause's", async () => {
+it("a named task's runs are drawn as the card holds them, its helper's: the run waiting in its helper's line as queued, ended runs done, failed, or 已暂停, its last result the last run's and never a pause's", async () => {
   const handed = at(3, 9, 0);
   const named = (id: string, helper: Card["helper"], runs: Card["runs"]) => card(id, { name: id, runner: "buy-box", last: { status: "success", at: handed }, runs, ...(helper === undefined ? {} : { helper }) });
   const before = { status: "success" as const, at: at(3, 8, 1) };
   const p = page([
     named("waits", { state: "waiting", since: handed }, [before, { status: "running", at: handed }]),
     named("ended", { state: "done", started: handed, ended: at(3, 9, 2) }, [before, { status: "success", at: at(3, 9, 2) }]),
-    named("halted", { state: "stopped", started: handed, ended: at(3, 9, 3) }, [before, { status: "stopped", at: at(3, 9, 3) }]),
-    named("broke", { state: "failed", started: handed, ended: at(3, 9, 3) }, [before, { status: "error", at: at(3, 9, 3) }]),
+    named("halted", { state: "stopped", started: handed, ended: at(3, 9, 3) }, [before, { status: "error", at: at(3, 9, 3) }]),
     named("held", { state: "paused", started: handed, ended: at(3, 9, 4) }, [before, { status: "paused", at: at(3, 9, 4) }]),
   ]);
   await settle();
   const open = (id: string) => (p.row(id).querySelector('[data-act="runs"]') as unknown as { click(): void }).click();
   const lines = (id: string) => [...p.row(id).querySelectorAll(".tk-runs > li")].map((one) => [one.querySelector(".tk-mark")?.getAttribute("data-step") ?? null, one.textContent]);
-  for (const id of ["waits", "ended", "halted", "broke", "held"]) open(id);
+  for (const id of ["waits", "ended", "halted", "held"]) open(id);
   await settle();
-  expect(["waits", "ended", "halted", "broke", "held"].map((id) => lines(id))).toEqual([
+  expect(["waits", "ended", "halted", "held"].map((id) => lines(id))).toEqual([
     [["queued", "09:00 排队中"], ["done", "08:01 已完成"]], [["done", "09:02 已完成"], ["done", "08:01 已完成"]],
-    [["stopped", "09:03 已停止"], ["done", "08:01 已完成"]], [["failed", "09:03 失败"], ["done", "08:01 已完成"]], [["todo", "09:04 已暂停"], ["done", "08:01 已完成"]],
+    [["failed", "09:03 失败"], ["done", "08:01 已完成"]], [["todo", "09:04 已暂停"], ["done", "08:01 已完成"]],
   ]);
   const facts = (id: string) => [p.row(id).getAttribute("data-state"), [...p.row(id).querySelectorAll(".tk-facts .tk-mark")].map((mark) => mark.getAttribute("data-step"))];
-  expect([facts("waits"), facts("halted"), facts("broke"), facts("held")]).toEqual([["queued", ["queued", "todo"]], ["waiting", ["stopped", "todo"]], ["failed", ["failed", "todo"]], ["waiting", ["done", "todo"]]]);
+  expect([facts("waits"), facts("halted"), facts("held")]).toEqual([["queued", ["queued", "todo"]], ["failed", ["failed", "todo"]], ["waiting", ["done", "todo"]]]);
   expect(p.row("held").querySelector(".tk-facts")?.textContent).toContain("08:01");
 });
 

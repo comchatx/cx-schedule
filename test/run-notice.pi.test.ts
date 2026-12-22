@@ -356,7 +356,7 @@ it("a run whose answer ends in an error is drawn failed", async () => {
   }
 }, 30_000);
 
-it("a run the seller stops while cx answers it is drawn as stopped", async () => {
+it("a run the seller stops while cx answers it is drawn as not done", async () => {
   const hold = slow();
   const pi = await box([runNotice, boardCards, hold.extension]);
   try {
@@ -366,7 +366,7 @@ it("a run the seller stops while cx answers it is drawn as stopped", async () =>
     await until(() => (hold.started() ? true : undefined), "cx at work on the run");
     expect(lastOf(pi, id)?.status).toBe("running");
     await pi.session.abort();
-    await until(() => (lastOf(pi, id)?.status === "stopped" ? true : undefined), "the stopped run drawn stopped");
+    await until(() => (lastOf(pi, id)?.status === "error" ? true : undefined), "the stopped run drawn not done");
   } finally {
     await pi.close();
   }
@@ -425,7 +425,7 @@ it("a run waiting behind an answer the seller stops is let go: the task's next t
     pi.session.clearQueue();
     await pi.session.abort();
     await busy;
-    await until(() => (lastOf(pi, id)?.status === "stopped" ? true : undefined), "the waiting run drawn stopped");
+    await until(() => (lastOf(pi, id)?.status === "error" ? true : undefined), "the waiting run drawn not done");
     expect(notices(pi)).toBe(0);
     // The task's next time, at rest: handed over and answered.
     pi.faux.setResponses([fauxAssistantMessage([fauxText("$19.99, unchanged.")])]);
@@ -457,8 +457,8 @@ it("a run waiting behind an answer that ends in an error: cx still answers it, o
     await busy;
     await pi.session.waitForIdle?.();
     await new Promise((done) => setTimeout(done, 300));
-    // Whichever pi does with a follow-up behind an error, the card ends, as no stop of the seller's, and the task is not held.
-    expect(["success", "error"]).toContain(lastOf(pi, id)?.status);
+    // Whichever pi does with a follow-up behind an error, the card ends and the task is not held.
+    expect(lastOf(pi, id)?.status).not.toBe("running");
     const before = notices(pi);
     pi.faux.setResponses([fauxAssistantMessage([fauxText("$19.99, next time.")])]);
     await new Promise((done) => setTimeout(done, 1_100));

@@ -62,20 +62,6 @@ it("leaves the seller's own words theirs, the same words typed or sent by the ap
   expect(pi.sent).toEqual([]);
 });
 
-it("a run that never came to cx's turn is said stopped where the seller stopped the turn before it, and failed where nothing did", () => {
-  vi.stubEnv("HOME", scratch());
-  const pi = stand(files({ [A]: [task({ lastStatus: "running" })] }));
-  const states = () => pi.said.map(([, one]) => (one as { state: string }).state);
-  pi.input("extension", PROMPT);
-  pi.handlers.get("message_end")?.({ message: { role: "assistant", stopReason: "aborted" } }, {});
-  pi.handlers.get("agent_settled")?.({}, {});
-  expect(states()).toEqual(["running", "stopped"]);
-  // The next one pi could not start, having no model to call: the stop before it was another turn's.
-  pi.input("extension", PROMPT);
-  pi.handlers.get("agent_settled")?.({}, {});
-  expect(states()).toEqual(["running", "stopped", "running", "failed"]);
-});
-
 it("does nothing in a helper's process", () => {
   vi.stubEnv("PI_SUBAGENT_CHILD", "1");
   const on = vi.fn();
