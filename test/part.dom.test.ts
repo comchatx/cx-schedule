@@ -48,7 +48,7 @@ function host(files: Card[], attrs: Record<string, string>, answer: () => Promis
   const names = () => [...where.querySelectorAll(".tk-row .tk-name")].map((one) => one.textContent);
   const press = (selector: string) => { const one = where.querySelector(selector) as unknown as Press | null; if (one === null) throw new Error(`no ${selector}`); one.focus(); one.click(); };
   const hear = async (name: string) => { for (const one of heard.get(name) ?? []) one(); await settle(); };
-  return { window, document: window.document, where, store, asked, called, names, press, hear };
+  return { window, document: window.document, board: cxBoard, where, store, asked, called, names, press, hear };
 }
 
 it("draws the tasks of the helper the element names, read from cx-schedule's tab by name, the page's own words left as they were", async () => {
@@ -141,4 +141,18 @@ it("cx-schedule-commands draws every command where it names no helper, once howe
   const none = host([card("t1")], {}, undefined, "cx-schedule-commands");
   await settle();
   expect(none.where.querySelectorAll(".tk-row")).toHaveLength(0);
+});
+
+it("reads for all the parts of a page in one queue, eight asks out at once", async () => {
+  const p = host(Array.from({ length: 41 }, (_, n) => card(`t${n}`)), {});
+  const { read } = p.board;
+  let out = 0, most = 0;
+  p.board.read = async (given: unknown) => {
+    out += 1;
+    most = Math.max(most, out);
+    try { await new Promise((done) => setTimeout(done, 1)); return await read(given); } finally { out -= 1; }
+  };
+  for (let n = 0; n < 4; n++) p.document.getElementById("stores")!.append(p.document.createElement("cx-schedule-tasks"));
+  await vi.waitFor(() => expect(p.document.querySelectorAll(".tk-row")).toHaveLength(5 * 41), { timeout: 5_000 });
+  expect(most).toBe(8);
 });

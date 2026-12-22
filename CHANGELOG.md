@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1
+
+- 后台任务 shows every scheduled task and background command. With more than 32 of them, the rest did not show, scheduled tasks first; the tasks themselves ran as before.
+
 ## 0.13.0
 
 - `@comchatx/cx-board` is required (`comchatx.builds`): installing 定时任务 installs 看板 with it, since its page stands on the board.

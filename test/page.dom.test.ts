@@ -1383,3 +1383,21 @@ it("draws a helper's command among cx's with the helper's face before it, and â–
   await settle();
   expect(p.called.at(-1)).toBe(`cx-background remove 8-bg1-${Date.parse(start)}-helper`);
 });
+
+it("draws every row of a tab with more cards than the board takes asks at once, the ended commands before the tasks", async () => {
+  // As main has them: a tab's files by name, and a page's 33rd ask out at once refused.
+  const p = page([], "zh", Object.fromEntries([
+    ...Array.from({ length: 32 }, (_, n) => command(100 + n, "bg1", at(2, 9, n), { status: "exited", exit: 0, end: at(2, 10, n) })),
+    ...Array.from({ length: 9 }, (_, n) => [`schedule-t${n}.md`, cardText(card(`t${n}`))] as [string, string]),
+  ]));
+  const { read } = p.cxBoard as { read: (file: string) => Promise<string> };
+  let out = 0, refused = 0;
+  p.cxBoard["read"] = async (file: string) => {
+    if (out >= 32) { refused += 1; throw new Error("busy"); }
+    out += 1;
+    try { await new Promise((done) => setTimeout(done, 1)); return await read(file); } finally { out -= 1; }
+  };
+  await vi.waitFor(() => expect(p.document.querySelectorAll(".tk-row").length).toBeGreaterThan(0));
+  await settle();
+  expect([p.document.querySelectorAll('.tk-row[data-kind="command"]').length, p.document.querySelectorAll('.tk-row:not([data-kind="command"])').length, refused]).toEqual([32, 9, 0]);
+});

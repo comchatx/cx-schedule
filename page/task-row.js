@@ -554,6 +554,16 @@
    * own on the computer, bounded at 10 s there: a few seconds apart, a computer that answers slowly is not asked faster than it answers.
    */
   const AGAIN_MS = 3000;
+  /**
+   * What the rows of a page ask of the board waits its turn in one queue, `AT_ONCE` out at once whatever the page draws: the board refuses
+   * a page's asks past 32 out at once, and would refuse the same ones at each read again.
+   */
+  const AT_ONCE = 8, turns = [];
+  let out = 0;
+  const inTurn = async (ask) => {
+    if (out < AT_ONCE) out += 1; else await new Promise((go) => { turns.push(go); });
+    try { return await ask(); } finally { if (turns.length > 0) turns.shift()(); else out -= 1; }
+  };
 
   /**
    * The rows' host: it reads the tab's task cards, holds each row's state, presses a key through the board and draws the rows into
@@ -571,7 +581,7 @@
     const { where, runner, tab } = given;
     const say = given.say ?? (() => {});
     const list = () => (tab === undefined ? board.list() : board.list({ tab }));
-    const readOne = (file) => (tab === undefined ? board.read(file) : board.read({ tab, file }));
+    const readOne = (file) => inTurn(() => (tab === undefined ? board.read(file) : board.read({ tab, file })));
     const isOurs = given.files ?? ((file) => file.startsWith("schedule-"));
 
     const cards = new Map();
