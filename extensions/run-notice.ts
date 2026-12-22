@@ -104,6 +104,8 @@ export function runNotice(pi: ExtensionAPI): void {
     const at = Date.now();
     handed.push({ key, words: event.text, at });
     say(String(run.id), "running", at);
+    // Accepted limit: with no model chosen pi refuses this and the words are dropped, while the scheduler has recorded the run `success`,
+    // so a once-only task due then is spent unrun.
     pi.sendMessage({ customType: RUN_TYPE, content: event.text, display: true }, { triggerTurn: true, deliverAs: "followUp" });
     return { action: "handled" };
   });
