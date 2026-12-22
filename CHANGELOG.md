@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0
+
+- `@comchatx/cx-board` is required (`comchatx.builds`): installing 定时任务 installs 看板 with it, since its page stands on the board.
+- The 后台命令 rows are the part `cx-schedule-commands`, `page/command-row.js`, beside `cx-schedule-tasks`: `<cx-schedule-commands runner="<helper>">` on another package's page draws that helper's background commands. The 后台任务 page places it too, and is drawn as before.
+- A background command a helper started, as cx-background 0.3.0 writes it, is listed with the helper's face before it. Its ■ calls `/cx-background stop`, since the helper's jobs are numbered in its own pi.
+- Deleting a task whose maker left the organisation asks 「删除“{name}”？此操作无法撤销。」 / "Delete “{name}”? This can't be undone.", without the words about past runs.
+- The skill says `success` is when the timer hands a task over, and that its card says when cx finished. DEVELOPING keeps how to place a part, how to run the tests and how to release.
+
 ## 0.12.0
 
 - The task row's host moves from the page into `page/task-row.js` as `window.cxTaskRows`: reading the tab, each row's state, a task's presses and their refusals. The 后台任务 page draws through it and is drawn as before.

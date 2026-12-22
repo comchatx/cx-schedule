@@ -7,6 +7,7 @@ import { cardText, type Card } from "../extensions/board-cards.js";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const rowModule = readFileSync(join(ROOT, "page", "task-row.js"), "utf8");
+const commandModule = readFileSync(join(ROOT, "page", "command-row.js"), "utf8");
 const windows: Window[] = [];
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 3, 10, 0)); });
 afterEach(async () => { vi.useRealTimers(); for (const window of windows.splice(0)) await window.happyDOM.close(); });
@@ -23,12 +24,12 @@ type Press = { focus(): void; click(): void };
  * (`list({ tab })`, `read({ tab, file })`) and holds nothing in the page's own tab. The page's script is the module and one line that
  * places the element.
  */
-function host(files: Card[], attrs: Record<string, string>, answer: () => Promise<string> = () => Promise.resolve("handled")) {
+function host(files: Card[], attrs: Record<string, string>, answer: () => Promise<string> = () => Promise.resolve("handled"), tag = "cx-schedule-tasks", extra: Record<string, string> = {}) {
   const window = new Window({ url: "https://pages.invalid/", settings: { disableJavaScriptEvaluation: true } });
   windows.push(window);
   window.document.write('<!doctype html><html><head></head><body class="kit"><main id="host"><h1>Buy Box</h1><div id="here"></div><p id="stores">stores</p></main></body></html>');
   window.document.documentElement.dataset["locale"] = "zh";
-  const store = new Map(files.map((one, n) => [one.file, { text: cardText(one), modified: 1 + n }]));
+  const store = new Map([...files.map((one, n) => [one.file, { text: cardText(one), modified: 1 + n }] as const), ...Object.entries(extra).map(([file, text]) => [file, { text, modified: 1 }] as const)]);
   const heard = new Map<string, (() => void)[]>();
   const asked: string[] = [];
   const called: string[] = [];
@@ -41,9 +42,9 @@ function host(files: Card[], attrs: Record<string, string>, answer: () => Promis
     command: async (name: string, text: string) => { called.push(`${name} ${text}`); return answer(); },
   };
   Object.assign(window, { cxBoard });
-  const place = `const part = document.createElement("cx-schedule-tasks"); ${Object.entries(attrs).map(([key, value]) => `part.setAttribute(${JSON.stringify(key)}, ${JSON.stringify(value)});`).join(" ")} document.getElementById("here").append(part);`;
-  new Function("window", "document", "setInterval", `${rowModule}\n${place}`)(window, window.document, () => 0);
-  const where = window.document.querySelector("#here > cx-schedule-tasks")!;
+  const place = `const part = document.createElement("${tag}"); ${Object.entries(attrs).map(([key, value]) => `part.setAttribute(${JSON.stringify(key)}, ${JSON.stringify(value)});`).join(" ")} document.getElementById("here").append(part);`;
+  new Function("window", "document", "setInterval", `${rowModule}\n${commandModule}\n${place}`)(window, window.document, () => 0);
+  const where = window.document.querySelector(`#here > ${tag}`)!;
   const names = () => [...where.querySelectorAll(".tk-row .tk-name")].map((one) => one.textContent);
   const press = (selector: string) => { const one = where.querySelector(selector) as unknown as Press | null; if (one === null) throw new Error(`no ${selector}`); one.focus(); one.click(); };
   const hear = async (name: string) => { for (const one of heard.get(name) ?? []) one(); await settle(); };
@@ -100,4 +101,44 @@ it("prints main's line under a row whose press the page's package cannot call, a
   expect(p.called).toEqual(["cron run t1"]);
   expect(p.where.querySelector(".tk-bad")?.textContent).toBe("没有成功，请重试。");
   expect(p.where.querySelector(".tk-row")?.getAttribute("data-state")).toBe("waiting");
+});
+
+const command = (file: string, line: string, facts: Record<string, unknown> = {}): Record<string, string> => ({
+  [file]: `---\n${Object.entries({ kind: "command", command: line, start: at(3, 9, 48), status: "running", ...facts }).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join("\n")}\n---\n`,
+});
+const COMMANDS = {
+  ...command("command-7-bg1-1.md", "cx's own"),
+  ...command("command-8-bg1-2-helper.md", "the guard's", { runner: "buy-box", who: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } }),
+  ...command("command-9-bg1-3-helper.md", "another's", { runner: "helper" }),
+  ...command("command-10-bg1-4-helper.md", "no one named", { runner: "" }),
+};
+
+it("cx-schedule-commands draws the commands of the helper it names alone, on a card without its face, read from cx-schedule's tab, and its keys call through the page's board", async () => {
+  const p = host([card("t1", { runner: "buy-box" })], { runner: "buy-box", fit: "card" }, undefined, "cx-schedule-commands", COMMANDS);
+  const lines = () => [...p.where.querySelectorAll(".tk-command")].map((one) => one.textContent);
+  await settle();
+  expect(lines()).toEqual(["the guard's"]);
+  expect(p.where.querySelector(".tk-who")).toBeNull();
+  expect(p.asked.every((one) => one === "list background-tasks" || one.startsWith("read command-"))).toBe(true);
+  p.press('[data-act="stop"]');
+  await settle();
+  p.press('[data-act="stop-yes"]');
+  await settle();
+  expect(p.called).toEqual(["cx-background stop 8-bg1-2-helper"]);
+  p.store.set("command-8-bg1-2-helper.md", { text: command("x", "the guard's", { runner: "buy-box", status: "killed", end: at(3, 9, 59) })["x"]!, modified: 9 });
+  await p.hear("files");
+  expect(p.where.querySelector(".tk-row")?.getAttribute("data-state")).toBe("stopped");
+});
+
+it("cx-schedule-commands draws every command where it names no helper, once however often it is put back, and nothing where there is none", async () => {
+  const p = host([], {}, undefined, "cx-schedule-commands", COMMANDS);
+  await settle();
+  expect([...p.where.querySelectorAll(".tk-command")].map((one) => one.textContent).sort()).toEqual(["another's", "cx's own", "no one named", "the guard's"]);
+  const lists = p.asked.filter((one) => one === "list background-tasks").length;
+  p.document.getElementById("stores")!.append(p.where);
+  await settle();
+  expect([p.where.querySelectorAll(".bp-rows").length, p.asked.filter((one) => one === "list background-tasks").length]).toEqual([1, lists]);
+  const none = host([card("t1")], {}, undefined, "cx-schedule-commands");
+  await settle();
+  expect(none.where.querySelectorAll(".tk-row")).toHaveLength(0);
 });

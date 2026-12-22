@@ -104,7 +104,7 @@
       // A Chinese name joined without spaces, any other with one each side, as main writes a name into a line.
       madeBy: (name) => (/^[一-鿿]/.test(name) ? `由${name}创建` : `由 ${name} 创建`),
       run: "立即运行", del: "删除", cancel: "取消",
-      delAsk: (name) => `删除“${name}”？其运行记录会一并删除。此操作无法撤销。`, deleted: "已删除定时任务",
+      delAsk: (name) => `删除“${name}”？其运行记录会一并删除。此操作无法撤销。`, delAskLeft: (name) => `删除“${name}”？此操作无法撤销。`, deleted: "已删除定时任务",
       runs: "运行记录", noRuns: "暂无运行记录", more: "显示更多",
       did: { success: "已完成", error: "失败", running: "正在运行", paused: "已暂停", resumed: "已恢复", queued: "排队中" }, didAt: (how, when) => `${when} ${how}`,
       yesterday: "昨天", tomorrow: "明天",
@@ -120,7 +120,7 @@
       named: (words, name) => `${words} “${name}”`,
       move: "Move to organisation board", moved: "Moved to organisation board", madeBy: (name) => `Created by ${name}`,
       run: "Run now", del: "Delete", cancel: "Cancel",
-      delAsk: (name) => `Delete “${name}”? Its past runs will be deleted. This can't be undone.`, deleted: "Scheduled task deleted",
+      delAsk: (name) => `Delete “${name}”? Its past runs will be deleted. This can't be undone.`, delAskLeft: (name) => `Delete “${name}”? This can't be undone.`, deleted: "Scheduled task deleted",
       runs: "Runs", noRuns: "No runs yet", more: "Show more",
       did: { success: "Done", error: "Failed", running: "Running now", paused: "Paused", resumed: "Resumed", queued: "Queued" }, didAt: (how, when) => `${how} · ${when}`,
       yesterday: "Yesterday", tomorrow: "Tomorrow",
@@ -142,6 +142,10 @@
     return facts;
   }
   const time = (value) => { const at = Date.parse(value); return Number.isFinite(at) ? at : undefined; };
+  /** A helper's facts on a card (`who`), as its rows draw it; none where they do not read whole. */
+  const whoOf = (who) => (who && typeof who === "object" && typeof who.title?.zh === "string" && typeof who.title?.en === "string"
+    && who.title.zh.trim() !== "" && who.title.en.trim() !== "" && Number.isSafeInteger(who.face) && who.face >= 0
+    ? { cx: false, title: { zh: who.title.zh.trim(), en: who.title.en.trim() }, face: who.face } : undefined);
   /**
    * A task's card (`schedule-<id>.md`, `kind "task"`, `type "schedule"`), read; none for any other. A task run in a named helper is drawn
    * from its helper's runs alone: the one at work, else the last it ended, else none; a pause is neither an end nor a failure, so no last
@@ -167,9 +171,7 @@
       runner: helped && facts.runner !== "" ? facts.runner : undefined,
       // Who runs it, as its row draws them: cx where cx does; a helper by the facts its last report gave, none where no report did.
       who: facts.runner === "cx" ? { cx: true, title: { zh: "cx", en: "cx" } }
-        : helped && facts.who && typeof facts.who === "object" && typeof facts.who.title?.zh === "string" && typeof facts.who.title?.en === "string"
-          && facts.who.title.zh.trim() !== "" && facts.who.title.en.trim() !== "" && Number.isSafeInteger(facts.who.face) && facts.who.face >= 0
-          ? { cx: false, title: { zh: facts.who.title.zh.trim(), en: facts.who.title.en.trim() }, face: facts.who.face } : undefined,
+        : helped ? whoOf(facts.who) : undefined,
       owner: typeof facts.owner === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(facts.owner) ? facts.owner : undefined });
   }
   /** A row as its key draws it pressed, while the scheduler's command is out; a run pressed while its helper works waits in its line. */
@@ -470,9 +472,10 @@
           onclick: () => { if (waits(one, "delete", "move") || state.settling?.has(one.file) === true) return; state.asking.add(one.file); host.draw(); host.focusOn(one, `[data-act="${a("keep")}"]`); } }, waits(one, "delete") ? ring() : icon("M6.5 6.5l11 11", "M17.5 6.5l-11 11")),
       ];
       const keep = () => { state.asking.delete(one.file); host.draw(); host.focusOn(one, `[data-act="${a("delete")}"]`); };
-      const ask = host.keyed() && one.agrees && state.asking.has(one.file) && h("div", { class: "hc-ask", role: "group", "aria-label": w().delAsk(one.name),
+      const asks = (one.makerLeft === true ? w().delAskLeft : w().delAsk)(one.name);
+      const ask = host.keyed() && one.agrees && state.asking.has(one.file) && h("div", { class: "hc-ask", role: "group", "aria-label": asks,
         onkeydown: (event) => { if (event.key === "Escape") { event.preventDefault(); keep(); } } },
-        h("p", { dir: "auto" }, w().delAsk(one.name)), h("div", {},
+        h("p", { dir: "auto" }, asks), h("div", {},
           h("button", { type: "button", "data-act": a("keep"), onclick: keep }, w().cancel),
           h("button", { type: "button", "data-act": a("delete-yes"), onclick: () => {
             // The row stays, its × under the keyboard, while pi has the call. Answered, the row leaves and the keyboard is handed on.
@@ -522,7 +525,7 @@
     }
 
     // A helper's face's two colours, for the 帮手 card's own faces: the one table both pages draw from.
-    return { pair, token, words: w, readTask, factsOf, pressedAs, standing, sorted: placed, span, rowTime, everyWords, ring, stepMark, fact, age, tick, waits, busyWith, handOn, shown, row };
+    return { pair, token, whoOf, whoMark: (who) => whoMark(who, zh()), words: w, readTask, factsOf, pressedAs, standing, sorted: placed, span, rowTime, everyWords, ring, stepMark, fact, age, tick, waits, busyWith, handOn, shown, row };
   };
 
   /** An element with its attributes and children, as the rows build theirs; `on…` is a listener. */
@@ -747,7 +750,7 @@
       // Each time under way ticks on its own, the row left as it is.
       setInterval(() => rows.tick(where), 1000);
     }
-    return { rows, h, icon, zh, board, cards, calling, settling, asking, focusOn, onOrg, refused, keyed: () => keyed, press: press_, read, draw, start };
+    return { rows, where, say, h, icon, zh, board, cards, calling, settling, asking, focusOn, onOrg, refused, keyed: () => keyed, press: press_, read, draw, start };
   };
 
   /**
@@ -757,30 +760,32 @@
    * element is put back.
    */
   const TAB = "background-tasks";
-  const PART_CSS = `
-  cx-schedule-tasks { display: block; --bad-line: #D8A398; }
-  [data-theme="dark"] cx-schedule-tasks { --bad-line: #714F46; }
-  cx-schedule-tasks > .bp-rows { margin: 0; }
-  cx-schedule-tasks .unseen { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-  cx-schedule-tasks .hc-spin { display: inline-block; width: var(--size-caption); height: var(--size-caption); border: 1.5px solid var(--live-edge); border-top-color: var(--ink); border-radius: var(--radius-round); }
-  cx-schedule-tasks .hc-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--space-7); height: var(--space-7); padding: 0; border: none; border-radius: var(--radius-round); background: none; color: var(--quiet); }
-  cx-schedule-tasks .hc-mark:hover:not(:disabled) { color: var(--ink); }
-  cx-schedule-tasks .hc-mark > .icon { width: var(--size-body); height: var(--size-body); }
-  cx-schedule-tasks .hc-ask { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); }
-  cx-schedule-tasks .hc-ask > p { flex: 1 1 14rem; margin: 0; font-size: var(--size-small); line-height: var(--leading-small); overflow-wrap: anywhere; }
-  cx-schedule-tasks .hc-ask > div { display: flex; gap: var(--space-4); margin-inline-start: auto; }
-  `;
+  /** What a part's rows need of a page that is not the package's own, under its element alone, and the part's `own`; once a document. */
+  window.cxPartStyle = (tag, own = "") => {
+    if (document.getElementById(`${tag}-style`) !== null) return;
+    const style = document.createElement("style");
+    style.id = `${tag}-style`;
+    style.textContent = `
+  ${tag} { display: block; --bad-line: #D8A398; }
+  [data-theme="dark"] ${tag} { --bad-line: #714F46; }
+  ${tag} > .bp-rows { margin: 0; }
+  ${tag} .unseen { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  ${tag} .hc-spin { display: inline-block; width: var(--size-caption); height: var(--size-caption); border: 1.5px solid var(--live-edge); border-top-color: var(--ink); border-radius: var(--radius-round); }
+  ${tag} .hc-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--space-7); height: var(--space-7); padding: 0; border: none; border-radius: var(--radius-round); background: none; color: var(--quiet); }
+  ${tag} .hc-mark:hover:not(:disabled) { color: var(--ink); }
+  ${tag} .hc-mark > .icon { width: var(--size-body); height: var(--size-body); }
+  ${tag} .hc-ask { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3) var(--space-4); }
+  ${tag} .hc-ask > p { flex: 1 1 14rem; margin: 0; font-size: var(--size-small); line-height: var(--leading-small); overflow-wrap: anywhere; }
+  ${tag} .hc-ask > div { display: flex; gap: var(--space-4); margin-inline-start: auto; }
+  ${own}`;
+    document.head.append(style);
+  };
   if (window.customElements !== undefined && window.customElements.get("cx-schedule-tasks") === undefined) {
     window.customElements.define("cx-schedule-tasks", class extends window.HTMLElement {
       connectedCallback() {
         if (this.dataset.drawn !== undefined) return;
         this.dataset.drawn = "";
-        if (document.getElementById("cx-schedule-tasks-style") === null) {
-          const style = document.createElement("style");
-          style.id = "cx-schedule-tasks-style";
-          style.textContent = PART_CSS;
-          document.head.append(style);
-        }
+        window.cxPartStyle("cx-schedule-tasks");
         const rowsAt = h("ul", { class: "bp-rows" });
         const said = h("span", { class: "unseen", role: "status" });
         this.append(rowsAt, said);
