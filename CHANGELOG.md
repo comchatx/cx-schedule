@@ -7,6 +7,7 @@
 - A background command a helper started, as cx-background 0.3.0 writes it, is listed with the helper's face before it. Its ■ calls `/cx-background stop`, since the helper's jobs are numbered in its own pi.
 - Deleting a task whose maker left the organisation asks 「删除“{name}”？此操作无法撤销。」 / "Delete “{name}”? This can't be undone.", without the words about past runs.
 - The skill says `success` is when the timer hands a task over, and that its card says when cx finished. DEVELOPING keeps how to place a part, how to run the tests and how to release.
+- In a helper's own pi, the `scheduler_*` tools are refused with what is so. Before, `scheduler_create` there answered that it worked and the task never ran, since its timer ended with the helper's work. The helper is told that cx can make the task, and that its first line `helper: <name>` makes it the helper's.
 
 ## 0.12.0
 

@@ -90,7 +90,8 @@
   "pi": {
     "extensions": [
       "./extensions/board-cards.ts",
-      "./extensions/run-notice.ts"
+      "./extensions/run-notice.ts",
+      "./extensions/in-helper.ts"
     ],
     "skills": [
       "./skills"
