@@ -32,6 +32,7 @@ function host(files: Card[], attrs: Record<string, string>, answer: () => Promis
   const store = new Map([...files.map((one, n) => [one.file, { text: cardText(one), modified: 1 + n }] as const), ...Object.entries(extra).map(([file, text]) => [file, { text, modified: 1 }] as const)]);
   const heard = new Map<string, (() => void)[]>();
   const asked: string[] = [];
+  const ticks: (() => void)[] = [];
   const called: string[] = [];
   const named = (given: unknown): string => { const one = given as { tab?: unknown; file?: unknown }; if (one?.tab !== "background-tasks") throw new Error("no_reach"); return String(one.file); };
   const cxBoard = {
@@ -43,12 +44,12 @@ function host(files: Card[], attrs: Record<string, string>, answer: () => Promis
   };
   Object.assign(window, { cxBoard });
   const place = `const part = document.createElement("${tag}"); ${Object.entries(attrs).map(([key, value]) => `part.setAttribute(${JSON.stringify(key)}, ${JSON.stringify(value)});`).join(" ")} document.getElementById("here").append(part);`;
-  new Function("window", "document", "setInterval", `${rowModule}\n${commandModule}\n${place}`)(window, window.document, () => 0);
+  new Function("window", "document", "setInterval", `${rowModule}\n${commandModule}\n${place}`)(window, window.document, (tick: () => void) => { ticks.push(tick); return 0; });
   const where = window.document.querySelector(`#here > ${tag}`)!;
   const names = () => [...where.querySelectorAll(".tk-row .tk-name")].map((one) => one.textContent);
   const press = (selector: string) => { const one = where.querySelector(selector) as unknown as Press | null; if (one === null) throw new Error(`no ${selector}`); one.focus(); one.click(); };
   const hear = async (name: string) => { for (const one of heard.get(name) ?? []) one(); await settle(); };
-  return { window, document: window.document, board: cxBoard, where, store, asked, called, names, press, hear };
+  return { window, document: window.document, board: cxBoard, where, store, asked, called, ticks, names, press, hear };
 }
 
 it("draws the tasks of the helper the element names, read from cx-schedule's tab by name, the page's own words left as they were", async () => {
@@ -155,4 +156,24 @@ it("reads for all the parts of a page in one queue, eight asks out at once", asy
   for (let n = 0; n < 4; n++) p.document.getElementById("stores")!.append(p.document.createElement("cx-schedule-tasks"));
   await vi.waitFor(() => expect(p.document.querySelectorAll(".tk-row")).toHaveLength(5 * 41), { timeout: 5_000 });
   expect(most).toBe(8);
+});
+
+it("reads and ticks no more once its element is off the page, and reads again put back", async () => {
+  const p = host([card("t1", { runs: [{ status: "running", at: at(3, 9, 0) }], runner: "buy-box" })], {});
+  await settle();
+  const seen = p.asked.length;
+  p.where.remove();
+  p.store.set("schedule-t1.md", { text: cardText(card("t1", { name: "changed" })), modified: 9 });
+  await p.hear("files");
+  for (const tick of p.ticks) tick();
+  await settle();
+  expect(p.asked).toHaveLength(seen);
+  p.document.getElementById("here")!.append(p.where);
+  for (const tick of p.ticks) tick();
+  await settle();
+  expect(p.where.textContent).toContain("changed");
+  const again = p.asked.length;
+  for (const tick of p.ticks) tick();
+  await settle();
+  expect(p.asked).toHaveLength(again);
 });

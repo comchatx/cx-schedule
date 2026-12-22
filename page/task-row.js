@@ -106,7 +106,7 @@
       run: "立即运行", del: "删除", cancel: "取消",
       delAsk: (name) => `删除“${name}”？其运行记录会一并删除。此操作无法撤销。`, delAskLeft: (name) => `删除“${name}”？此操作无法撤销。`, deleted: "已删除定时任务",
       runs: "运行记录", noRuns: "暂无运行记录", more: "显示更多",
-      did: { success: "已完成", error: "失败", running: "正在运行", paused: "已暂停", resumed: "已恢复" }, didAt: (how, when) => `${when} ${how}`,
+      did: { success: "已完成", error: "失败", stopped: "已停止", running: "正在运行", paused: "已暂停", resumed: "已恢复" }, didAt: (how, when) => `${when} ${how}`,
       yesterday: "昨天", tomorrow: "明天",
       notDone: "没有成功，请重试。",
     },
@@ -122,7 +122,7 @@
       run: "Run now", del: "Delete", cancel: "Cancel",
       delAsk: (name) => `Delete “${name}”? Its past runs will be deleted. This can't be undone.`, delAskLeft: (name) => `Delete “${name}”? This can't be undone.`, deleted: "Scheduled task deleted",
       runs: "Runs", noRuns: "No runs yet", more: "Show more",
-      did: { success: "Done", error: "Failed", running: "Running now", paused: "Paused", resumed: "Resumed" }, didAt: (how, when) => `${how} · ${when}`,
+      did: { success: "Done", error: "Failed", stopped: "Stopped", running: "Running now", paused: "Paused", resumed: "Resumed" }, didAt: (how, when) => `${how} · ${when}`,
       yesterday: "Yesterday", tomorrow: "Tomorrow",
       notDone: "That did not go through. Try again.",
     },
@@ -157,7 +157,7 @@
     const helped = typeof facts.runner === "string" && facts.runner !== "cx";
     const newest = runs.findLast((one) => one.status !== "paused");
     const last = helped
-      ? newest === undefined ? undefined : { status: ["running", "success"].includes(newest.status) ? newest.status : "error", at: newest.at }
+      ? newest === undefined ? undefined : { status: ["running", "success", "stopped"].includes(newest.status) ? newest.status : "error", at: newest.at }
       : facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at) } : undefined;
     // A key acts on the task its file names: the card's own id must agree with the name, or the row has no keys.
     const named = /^schedule-([A-Za-z0-9_-]{1,80})\.md$/.exec(file)?.[1];
@@ -351,16 +351,16 @@
         // How often and the last run as one part, the next run as the other: a narrow line breaks between facts only; a run under way and
         // its age stay together.
         const last = one.last === undefined ? null : status === "running" ? h("span", { class: "tk-pair" }, fact("now", one.last.at), age(one.last.at))
-          : fact(status === "error" ? "failed" : "done", one.last.at);
+          : fact(STEP[status] ?? "done", one.last.at);
         return h("p", { class: "bp-line tk-facts" }, h("span", { class: "tk-was" }, every, last), later);
       }
       const last = one.last === undefined ? null : status === "running" ? [fact("now", one.last.at), age(one.last.at)]
-        : fact(status === "error" ? "failed" : "done", one.last.at);
+        : fact(STEP[status] ?? "done", one.last.at);
       return h("p", { class: "bp-line tk-facts" }, every, last, later);
     }
 
     // ---- A task's runs, under its row ----
-    const STEP = { success: "done", error: "failed", running: "now" };
+    const STEP = { success: "done", error: "failed", stopped: "stopped", running: "now" };
     /** What the scheduler keeps of a task, the newest first: five, then all of them (at most 25) at a press, as Claude's history shows more. */
     function runsOf(one) {
       const all = [...one.runs].reverse();
@@ -687,8 +687,11 @@
     let current = null;
     let next = null;
     let again = null;
+    let away = false;
     const arm = () => { again ??= setTimeout(() => { again = null; read(); }, AGAIN_MS); };
     function read() {
+      // A part taken off its page reads no more; put back, its next tick reads.
+      if (known && !where.isConnected) { away = true; return Promise.resolve(); }
       if (current === null) return begin();
       const after = () => { next = null; return begin(); };
       next ??= current.done.then(after, after);
@@ -749,8 +752,12 @@
       board.on("context", () => { given.told?.(); draw(); });
       draw();
       read();
-      // Each time under way ticks on its own, the row left as it is.
-      setInterval(() => rows.tick(where), 1000);
+      // Each time under way ticks on its own, the row left as it is, while the rows are on the page.
+      setInterval(() => {
+        if (!where.isConnected) return;
+        if (away) { away = false; read(); }
+        rows.tick(where);
+      }, 1000);
     }
     return { rows, where, say, h, icon, zh, board, cards, calling, settling, asking, focusOn, onOrg, refused, keyed: () => keyed, press: press_, read, draw, start };
   };
