@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.0
+
+- A task its helper runs is drawn 正在运行 from when it comes due, as cx-subagents 0.22.0 puts the work into the helper at once: 排队中 / "Queued" is gone. What an older cx-subagents says as `waiting` is drawn the same.
+
 ## 0.13.0
 
 - `@comchatx/cx-board` is required (`comchatx.builds`): installing 定时任务 installs 看板 with it, since its page stands on the board.

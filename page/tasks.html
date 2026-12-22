@@ -108,14 +108,14 @@
   .tk-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-5); margin: 0; font-variant-numeric: tabular-nums; }
   .tk-facts > .tk-end { margin-inline-start: auto; }
   .tk-fact { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
-  .tk-fact[data-step="todo"], .tk-fact[data-step="now"], .tk-age[data-since], .tk-row[data-fit="card"] .tk-fact[data-step="queued"] { color: var(--ink); }
+  .tk-fact[data-step="todo"], .tk-fact[data-step="now"], .tk-age[data-since] { color: var(--ink); }
   .tk-every { white-space: nowrap; }
   .tk-every > code { font-size: var(--size-caption); }
   .tk-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--size-small); height: var(--size-small); }
   .tk-mark > svg { display: block; width: var(--size-small); height: var(--size-small); }
   .tk-mark[data-step="done"] { color: var(--quiet); }
   .tk-mark[data-step="failed"] { color: var(--bad); }
-  .tk-mark[data-step="todo"], .tk-mark[data-step="stopped"], .tk-mark[data-step="queued"] { color: var(--edge); }
+  .tk-mark[data-step="todo"], .tk-mark[data-step="stopped"] { color: var(--edge); }
   .tk-keys { flex: none; display: flex; align-items: center; gap: var(--space-1); margin-inline-end: calc(var(--space-2) * -1); }
   .tk-slot { flex: none; width: var(--space-7); height: var(--space-7); }
   .tk-row :is(button):focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
@@ -154,7 +154,7 @@
    * The row's lines, by language, as the signed 后台任务 page has them. A schedule's words are Claude's for its list (Once with 飞书's 不重复
    * for its Chinese, 明天); a time is main's row time (days.ts `rowTime`); a span and a key are the signed helper card's; a press that did
    * not go through says main's own line (`pl.toastNotDone`). A delete's words and a task's runs are the signed sheet's, after Claude's for
-   * its scheduled tasks; 「排队中」 the signed word for a run waiting in its helper's line (「tk——签」 12-12; 「re——签」 12-14).
+   * its scheduled tasks.
    */
   const WORDS = {
     zh: {
@@ -171,7 +171,7 @@
       run: "立即运行", del: "删除", cancel: "取消",
       delAsk: (name) => `删除“${name}”？其运行记录会一并删除。此操作无法撤销。`, delAskLeft: (name) => `删除“${name}”？此操作无法撤销。`, deleted: "已删除定时任务",
       runs: "运行记录", noRuns: "暂无运行记录", more: "显示更多",
-      did: { success: "已完成", error: "失败", running: "正在运行", paused: "已暂停", resumed: "已恢复", queued: "排队中" }, didAt: (how, when) => `${when} ${how}`,
+      did: { success: "已完成", error: "失败", running: "正在运行", paused: "已暂停", resumed: "已恢复" }, didAt: (how, when) => `${when} ${how}`,
       yesterday: "昨天", tomorrow: "明天",
       notDone: "没有成功，请重试。",
     },
@@ -187,7 +187,7 @@
       run: "Run now", del: "Delete", cancel: "Cancel",
       delAsk: (name) => `Delete “${name}”? Its past runs will be deleted. This can't be undone.`, delAskLeft: (name) => `Delete “${name}”? This can't be undone.`, deleted: "Scheduled task deleted",
       runs: "Runs", noRuns: "No runs yet", more: "Show more",
-      did: { success: "Done", error: "Failed", running: "Running now", paused: "Paused", resumed: "Resumed", queued: "Queued" }, didAt: (how, when) => `${how} · ${when}`,
+      did: { success: "Done", error: "Failed", running: "Running now", paused: "Paused", resumed: "Resumed" }, didAt: (how, when) => `${how} · ${when}`,
       yesterday: "Yesterday", tomorrow: "Tomorrow",
       notDone: "That did not go through. Try again.",
     },
@@ -214,18 +214,15 @@
   /**
    * A task's card (`schedule-<id>.md`, `kind "task"`, `type "schedule"`), read; none for any other. A task run in a named helper is drawn
    * from its helper's runs alone: the one at work, else the last it ended, else none; a pause is neither an end nor a failure, so no last
-   * result. A run waiting in its busy helper's line is queued since it joined: the newest of its runs, and its last, until the helper takes
-   * it. `runner` is the helper that runs it, none where cx does.
+   * result. `runner` is the helper that runs it, none where cx does.
    */
   function readTask(file, raw, facts = factsOf(raw)) {
     if (facts === undefined || facts.kind !== "task" || facts.type !== "schedule") return undefined;
     const runs = (Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at) })).filter((one) => one.at !== undefined);
     const helped = typeof facts.runner === "string" && facts.runner !== "cx";
-    const since = helped && facts.helper && typeof facts.helper === "object" && facts.helper.state === "waiting" ? time(facts.helper.since) : undefined;
-    if (since !== undefined && runs.at(-1)?.at === since) runs.splice(-1, 1, { status: "queued", at: since });
     const newest = runs.at(-1);
     const last = helped
-      ? newest === undefined || newest.status === "paused" ? undefined : { status: ["running", "success", "queued"].includes(newest.status) ? newest.status : "error", at: newest.at }
+      ? newest === undefined || newest.status === "paused" ? undefined : { status: ["running", "success"].includes(newest.status) ? newest.status : "error", at: newest.at }
       : facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at) } : undefined;
     // A key acts on the task its file names: the card's own id must agree with the name, or the row has no keys.
     const named = /^schedule-([A-Za-z0-9_-]{1,80})\.md$/.exec(file)?.[1];
@@ -239,17 +236,16 @@
         : helped ? whoOf(facts.who) : undefined,
       owner: typeof facts.owner === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(facts.owner) ? facts.owner : undefined });
   }
-  /** A row as its key draws it pressed, while the scheduler's command is out; a run pressed while its helper works waits in its line. */
-  function pressedAs(one, press, busy = false) {
+  /** A row as its key draws it pressed, while the scheduler's command is out. */
+  function pressedAs(one, press) {
     if (press === "off") return { ...one, enabled: false, next: undefined };
     if (press === "on") return { ...one, enabled: true };
-    if (press === "run") return { ...one, last: { status: busy ? "queued" : "running", at: Date.now() } };
+    if (press === "run") return { ...one, last: { status: "running", at: Date.now() } };
     return one;
   }
-  /** How a task stands: its prompt being handed to cx; its run queued in its helper's line; off; its last run failed; else waiting. */
+  /** How a task stands: its prompt being handed to cx; off; its last run failed; else waiting. */
   function standing(one) {
     if (one.last?.status === "running") return "running";
-    if (one.last?.status === "queued") return "queued";
     if (!one.enabled) return "off";
     return one.last?.status === "error" ? "failed" : "waiting";
   }
@@ -398,9 +394,6 @@
       h("span", { class: "tk-mark", "data-step": step }, stepMark(step)),
       at !== undefined && h("span", { dir: "auto" }, rowTime(at)),
       h("span", { class: "unseen" }, zh() ? `（${w().step[step]}）` : ` (${w().step[step]})`));
-    /** A run waiting in its helper's line: the dashed ring, then 「{time} 排队中」 / "Queued · {time}". */
-    const queued = (at) => h("span", { class: "tk-fact", "data-step": "queued" },
-      h("span", { class: "tk-mark", "data-step": "queued" }, stepMark("queued")), h("span", { dir: "auto" }, w().didAt(w().did.queued, rowTime(at))));
     /** How long: ticking on its own while under way, else from its start to its end; at the line's end where `end` says. */
     const age = (from, to, end) => {
       const t = span(Math.max(0, Math.floor(((to ?? Date.now()) - from) / 1000)));
@@ -423,16 +416,16 @@
         // How often and the last run as one part, the next run as the other: a narrow line breaks between facts only; a run under way and
         // its age stay together.
         const last = one.last === undefined ? null : status === "running" ? h("span", { class: "tk-pair" }, fact("now", one.last.at), age(one.last.at))
-          : status === "queued" ? queued(one.last.at) : fact(status === "error" ? "failed" : "done", one.last.at);
+          : fact(status === "error" ? "failed" : "done", one.last.at);
         return h("p", { class: "bp-line tk-facts" }, h("span", { class: "tk-was" }, every, last), later);
       }
       const last = one.last === undefined ? null : status === "running" ? [fact("now", one.last.at), age(one.last.at)]
-        : status === "queued" ? queued(one.last.at) : fact(status === "error" ? "failed" : "done", one.last.at);
+        : fact(status === "error" ? "failed" : "done", one.last.at);
       return h("p", { class: "bp-line tk-facts" }, every, last, later);
     }
 
     // ---- A task's runs, under its row ----
-    const STEP = { success: "done", error: "failed", running: "now", queued: "queued" };
+    const STEP = { success: "done", error: "failed", running: "now" };
     /** What the scheduler keeps of a task, the newest first: five, then all of them (at most 25) at a press, as Claude's history shows more. */
     function runsOf(one) {
       const all = [...one.runs].reverse();
@@ -467,8 +460,8 @@
      * A row as the page draws it: its card, then each press out over it in the order pressed. Every press is sent at the press itself,
      * since the board refuses a command a page makes later than a press; pi runs a row's commands in the order they come.
      */
-    const shown = (one, busy = false) => {
-      const drawn = (state.calling.get(one.file) ?? []).reduce((row, each) => pressedAs(row, each.press, busy), one);
+    const shown = (one) => {
+      const drawn = (state.calling.get(one.file) ?? []).reduce((row, each) => pressedAs(row, each.press), one);
       return makerLeft(one) ? { ...drawn, enabled: false, next: undefined, makerLeft: true } : drawn;
     };
     /**
@@ -497,8 +490,7 @@
       void host.press(one, one.enabled ? "off" : "on");
       host.focusOn(one, `[data-act="${a("switch")}"]`);
     };
-    /** `busy`: on a helper's card, the helper has a job at work, so a run pressed now waits in its line and is said so. */
-    function row(one, busy = false) {
+    function row(one) {
       const standsAs = standing(one);
       const context = host.context?.() ?? {};
       const onOrg = context.board === "organization";
@@ -506,7 +498,7 @@
       // ▶ stands only on a task the scheduler holds on: while a switch press is out the row has none, as an off row has none, and it
       // comes with the read after the on's answer. A run asked before the on is saved is read off by the scheduler and never runs.
       // A task whose maker left the organisation is drawn off with no ▶ and no switch; × stays, for whoever may delete it.
-      const runs = one.makerLeft !== true && one.enabled && standsAs !== "running" && standsAs !== "queued" && !waits(one, "on", "off");
+      const runs = one.makerLeft !== true && one.enabled && standsAs !== "running" && !waits(one, "on", "off");
       // On the organisation's board a task carries its maker's mark: whose conversation runs it, whose use it counts as.
       const maker = !onOrg || one.owner === undefined ? undefined : context.people?.find?.((each) => each.person === one.owner);
       // A maker with no display name is named by the letter the mark shows.
@@ -527,7 +519,7 @@
         } }, waits(one, "move") ? ring() : h("span", { class: "tk-org", "aria-hidden": "true" }, h("span", {}, org.letter)));
       const keys = !host.keyed() || !one.agrees ? (made ? [made] : []) : [made, move,
         runs ? h("button", { type: "button", class: "hc-mark", "data-act": a("run"), "aria-label": w().named(w().run, one.name), title: w().run,
-          onclick: () => { if (waits(one, "delete", "move")) return; void host.press(one, "run"); host.focusOn(one, `[data-act="${a("switch")}"]`); host.say(busy === true ? w().did.queued : w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
+          onclick: () => { if (waits(one, "delete", "move")) return; void host.press(one, "run"); host.focusOn(one, `[data-act="${a("switch")}"]`); host.say(w().step.now); } }, icon("M8 5.5v13l10.5-6.5z")) : h("span", { class: "tk-slot", "aria-hidden": "true" }),
         one.makerLeft !== true && h("button", { type: "button", class: "tk-switch", role: "switch", "data-act": a("switch"), "aria-checked": String(one.enabled), "aria-label": one.name,
           onclick: (event) => turn(one, event),
           onkeydown: (event) => { if (event.key === " ") { event.preventDefault(); if (!event.repeat) turn(one); } },
