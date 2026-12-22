@@ -664,6 +664,8 @@ it("on the organisation's board a task whose maker the board no longer names is 
   expect(keys("li")).toEqual(["tk-person", "run", "switch", "delete"]);
   (p.row("left").querySelector('[data-act="delete"]') as unknown as { click(): void }).click();
   await settle();
+  // The maker's pi is stopped: the words say nothing of past runs.
+  expect(p.row("left").querySelector(".hc-ask > p")?.textContent).toBe("删除“旧任务”？此操作无法撤销。");
   (p.row("left").querySelector('[data-act="delete-yes"]') as unknown as { click(): void }).click();
   await settle();
   expect(p.called).toEqual(['cron delete left {"person":"acct-left"}']);
@@ -1357,4 +1359,27 @@ it("a refused press's line stays through a read begun before the refusal, even o
   expect(bad(p, "one")).toEqual(["That did not go through. Try again.", null]);
   await p.change({ ...one, enabled: true });
   expect(bad(p, "one")).toBeNull();
+});
+
+it("draws a helper's command among cx's with the helper's face before it, and ■ on it asks cx-background to stop it in the helper's pi, never cx's own job of the same id", async () => {
+  const start = at(3, 9, 48);
+  const own = command(7, "bg1", at(3, 9, 40)), helped = command(8, "bg1", start, { runner: "buy-box", who: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } });
+  const file = helped[0].replace(/\.md$/, "-helper.md");
+  const p = page([], "zh", { [own[0]]: own[1], [file]: helped[1] });
+  Object.assign(p.window, { CxCharacter: { MARK_W: 126, BODY_BOX: { x: 1, y: 2, w: 113, h: 77 }, mount: () => ({ element: p.document.createElementNS("http://www.w3.org/2000/svg", "svg") }) } });
+  await settle();
+  const row = () => p.document.getElementById(file)!;
+  expect([...p.document.querySelectorAll('[data-kind="command"]')].map((one) => [one.id, one.querySelector(".tk-who")?.getAttribute("aria-label")])).toEqual([[file, "购物车守护"], [own[0], undefined]]);
+  expect([row().querySelector(".tk-who")?.getAttribute("data-face"), row().querySelector(".tk-command")?.textContent]).toEqual(["cobalt-olive", "python3 bg1.py"]);
+  (row().querySelector('[data-act="stop"]') as unknown as { click(): void }).click();
+  await settle();
+  (row().querySelector('[data-act="stop-yes"]') as unknown as { click(): void }).click();
+  await settle();
+  expect(p.called).toEqual([`cx-background stop 8-bg1-${Date.parse(start)}-helper`]);
+  p.store.set(file, { text: command(8, "bg1", start, { runner: "buy-box", status: "killed", end: at(3, 9, 59) })[1], modified: 9 });
+  await p.hear("files");
+  expect(row().getAttribute("data-state")).toBe("stopped");
+  (row().querySelector('[data-act="remove"]') as unknown as { click(): void }).click();
+  await settle();
+  expect(p.called.at(-1)).toBe(`cx-background remove 8-bg1-${Date.parse(start)}-helper`);
 });

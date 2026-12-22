@@ -16,7 +16,7 @@ description: "Scheduled tasks in the seller's box - a recurring check, a task at
 ## Where a task lands
 
 - A task belongs to the conversation it was made in. It runs as a follow-up turn there, after any turn under way, and only while that conversation is the open one; in another conversation it neither runs nor shows in `scheduler_list`.
-- A run's `success` means pi took the turn, not that the work in it succeeded.
+- `success` is when the timer hands the task over; its card says when cx finished.
 - A task runs on the conversation's own model: the `model` a task records is not used.
 - The tasks live in `/tenant/.pi/pi-scheduler/`, where the box points the scheduler, so they outlast the box's stops.
 

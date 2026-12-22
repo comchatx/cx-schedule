@@ -67,6 +67,12 @@ const three = (now: number): Files => [
   command(4103, "bg1", ago(now, 80), "python3 sync_inventory.py", { status: "exited", exit: 1, end: iso(ago(now, 77)) }),
 ];
 
+/** A command a helper started, as cx-background writes it. */
+const helped = (now: number): readonly [string, string] => {
+  const [file, body] = command(4110, "bg1", ago(now, 6), "node pull-reviews.mjs --asin B0EXAMPLE1", { status: "running", runner: "buy-box", who: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } });
+  return [file.replace(/\.md$/, "-helper.md"), body];
+};
+
 type Scene = {
   readonly about: string;
   readonly files: (now: number, locale: Locale) => Files;
@@ -103,6 +109,7 @@ export const SCENES: Readonly<Record<string, Scene>> = {
   },
   waiting: { about: "× pressed on an ended command, its command still out: the ring", files: (now, locale) => [...tasks(now, locale), ...three(now)], press: ["remove"] },
   plain: { about: "no command record: one group, no heading", files: (now, locale) => tasks(now, locale) },
+  helped: { about: "a helper's running command among cx's, the helper's face before it (with RIG_CX, cx's figure)", files: (now, locale) => [...tasks(now, locale), ...three(now), helped(now)] },
   who: { about: "who runs each task before its name: cx; a helper whose facts were said; a helper no report named (no face)", files: (now, locale) => runners(now, locale) },
 };
 

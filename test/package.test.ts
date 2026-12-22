@@ -40,9 +40,9 @@ it("is @comchatx/cx-schedule, and its skill says how it installs, that it needs 
   expect(body).toContain("a `once` task whose time passed is turned off and marked `error`, \"is in the past\".");
 });
 
-it("names the scheduler as required for the Plugins page, and no plugin that runs helpers, and carries no copy of it, needing only its settings reader, pinned to the scheduler's", () => {
+it("names the scheduler and the board as required for the Plugins page, the board with why in both languages, and no plugin that runs helpers, and carries no copy of it, needing only its settings reader, pinned to the scheduler's", () => {
   // It names no plugin that runs helpers: a task's helper is taken on its own event, `cx-schedule:due:v1`.
-  expect(manifest()["comchatx"]["builds"]).toEqual([SCHEDULER]);
+  expect(manifest()["comchatx"]["builds"]).toEqual([SCHEDULER, { on: "@comchatx/cx-board", need: "required", why: { en: "Shows your background tasks beside the chat.", zh: "用于在对话旁显示后台任务。" } }]);
   const scheduler = JSON.parse(readFileSync(join(ROOT, "node_modules", SCHEDULER, "package.json"), "utf8")) as { version: string; dependencies: Record<string, string> };
   expect(manifest()["devDependencies"][SCHEDULER]).toBe(scheduler.version);
   expect(manifest()["dependencies"]).toEqual({ "@amaster.ai/pi-shared": scheduler.dependencies["@amaster.ai/pi-shared"] });
@@ -52,7 +52,7 @@ it("names the scheduler as required for the Plugins page, and no plugin that run
   const out = scratch();
   const answer = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--pack-destination", out], { cwd: ROOT, encoding: "utf8" })) as { files: { path: string }[] }[] | Record<string, { files: { path: string }[] }>;
   const [packed] = Array.isArray(answer) ? answer : Object.values(answer);
-  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/run-notice.ts", "extensions/take-in.ts", "package.json", "page/task-row.js", "page/tasks.html", "scripts/fill-task-row.mjs", ...readdirSync(join(ROOT, "prompts")).map((file) => `prompts/${file}`), "skills/cx-schedule/SKILL.md"].sort());
+  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/run-notice.ts", "extensions/take-in.ts", "package.json", "page/command-row.js", "page/task-row.js", "page/tasks.html", "scripts/fill-task-row.mjs", ...readdirSync(join(ROOT, "prompts")).map((file) => `prompts/${file}`), "skills/cx-schedule/SKILL.md"].sort());
 }, 60_000);
 
 it("declares its page for the board's tab background-tasks, 后台任务 / Background tasks, the tab the extension writes its cards in, and the commands its page calls", () => {
@@ -79,15 +79,18 @@ it("heads a scheduled run's notice 定时任务, the signed group name, by the t
   expect(readFileSync(join(ROOT, "extensions", "run-notice.ts"), "utf8")).toContain('export const RUN_TYPE = "cx-schedule.run";');
 });
 
-it("hands out its task rows as the part cx-schedule-tasks, the element page/task-row.js defines, its name the package's own and a dash", () => {
-  expect(manifest()["comchatx"]["parts"]).toEqual({ "cx-schedule-tasks": "page/task-row.js" });
+it("hands out its two kinds of row as parts, each the element its script defines, its name the package's own and a dash; the tasks' script, which the commands' reads from, is first", () => {
+  expect(manifest()["comchatx"]["parts"]).toEqual({ "cx-schedule-tasks": "page/task-row.js", "cx-schedule-commands": "page/command-row.js" });
+  expect(Object.keys(manifest()["comchatx"]["parts"])).toEqual(["cx-schedule-tasks", "cx-schedule-commands"]);
+  expect(readFileSync(join(ROOT, "page", "command-row.js"), "utf8")).toContain('window.customElements.define("cx-schedule-commands"');
   expect(readFileSync(join(ROOT, "page", "task-row.js"), "utf8")).toContain('window.customElements.define("cx-schedule-tasks"');
 });
 
-it("the 后台任务 page's task rows are page/task-row.js, the one copy cx Helpers' card draws too, taken in whole at its marked region", () => {
+it("the 后台任务 page's rows are page/task-row.js, the one copy cx Helpers' card draws too, and page/command-row.js, each taken in whole at its marked region", () => {
   const page = readFileSync(join(ROOT, "page", "tasks.html"), "utf8");
-  const start = "/* task-row.js: from here to its end mark, written by scripts/fill-task-row.mjs */\n";
-  const end = "\n/* task-row.js: end */";
-  expect(readFileSync(join(ROOT, "scripts", "fill-task-row.mjs"), "utf8")).toContain(JSON.stringify(start.trimEnd()));
-  expect(page.slice(page.indexOf(start) + start.length, page.indexOf(end))).toBe(readFileSync(join(ROOT, "page", "task-row.js"), "utf8").trimEnd());
+  for (const file of ["task-row.js", "command-row.js"]) {
+    const start = `/* ${file}: from here to its end mark, written by scripts/fill-task-row.mjs */\n`, end = `\n/* ${file}: end */`;
+    expect(page.slice(page.indexOf(start) + start.length, page.indexOf(end)), file).toBe(readFileSync(join(ROOT, "page", file), "utf8").trimEnd());
+  }
+  expect(readFileSync(join(ROOT, "scripts", "fill-task-row.mjs"), "utf8")).toContain('"/* task-row.js: from here to its end mark, written by scripts/fill-task-row.mjs */"');
 });

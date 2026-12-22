@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-schedule",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Lets cx do things for you at the times you set.",
   "license": "MIT",
   "author": "ComChatX",
@@ -35,12 +35,21 @@
       ]
     },
     "parts": {
-      "cx-schedule-tasks": "page/task-row.js"
+      "cx-schedule-tasks": "page/task-row.js",
+      "cx-schedule-commands": "page/command-row.js"
     },
     "section": "extensions",
     "order": 30,
     "builds": [
-      "@amaster.ai/pi-task-scheduler"
+      "@amaster.ai/pi-task-scheduler",
+      {
+        "on": "@comchatx/cx-board",
+        "need": "required",
+        "why": {
+          "en": "Shows your background tasks beside the chat.",
+          "zh": "用于在对话旁显示后台任务。"
+        }
+      }
     ],
     "settings": {
       "pi-scheduler": {
