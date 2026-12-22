@@ -208,7 +208,7 @@ it("a helper's facts said alone on this package's state channel, as at a taker's
   }
 }, 30_000);
 
-it("three named runs due together: the mirror holds one running and two waiting beside the scheduler's last, each cleared as it is taken", async () => {
+it("three named runs due together at a cx-subagents before 0.22.0: the two waiting in its line are held as running, each until its end", async () => {
   const helper = line();
   const pi = await box([runNotice, boardCards, helper.extension]);
   try {
@@ -230,10 +230,10 @@ it("three named runs due together: the mirror holds one running and two waiting 
     await until(() => (ids.every(handedOver) && ids.every((id) => helperOf(id) !== undefined) ? true : undefined), "three runs handed over");
     // The scheduler says each was run; a named card carries none of that as its last run, and the mirror says what the helper did.
     expect(ids.map(lastOf)).toEqual([undefined, undefined, undefined]);
-    expect(ids.map((id) => helperOf(id)?.state)).toEqual(["running", "waiting", "waiting"]);
+    expect(ids.map((id) => helperOf(id)?.state)).toEqual(["running", "running", "running"]);
     helper.finish();
-    await until(() => (helperOf(ids[1]!)?.state === "running" ? true : undefined), "the second taken");
-    expect(ids.map((id) => helperOf(id)?.state)).toEqual(["done", "running", "waiting"]);
+    await until(() => (helperOf(ids[0]!)?.state === "done" ? true : undefined), "the first done");
+    expect(ids.map((id) => helperOf(id)?.state)).toEqual(["done", "running", "running"]);
     helper.finish();
     helper.finish();
     await until(() => (ids.every((id) => helperOf(id)?.state === "done") ? true : undefined), "all three done");
