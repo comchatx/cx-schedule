@@ -227,9 +227,10 @@ export function cardOf(task: Stored, helped?: Helped, faces: ReadonlyMap<string,
   // A task run in a named helper carries no record of the scheduler's as its last run: its runs are its helper's. A task cx runs is drawn
   // from what this package saw of its runs, where it saw any: the scheduler records one done when it hands it over, before cx answers.
   const own = named === undefined && helped !== undefined ? helperRuns(helped) : undefined;
-  const newest = own?.at(-1);
+  // A pause is no run: the last is the run's before it.
+  const newest = own?.findLast((one) => one.status !== "paused");
   const last = named !== undefined ? undefined : own === undefined ? lastOf(task)
-    : newest === undefined || newest.status === "paused" || newest.status === "resumed" ? undefined
+    : newest === undefined || newest.status === "resumed" ? undefined
     : { status: newest.status === "running" || newest.status === "success" ? newest.status : "error" as const, at: newest.at };
   return {
     file: `${PREFIX}${task.id}.md`, id: task.id, name,

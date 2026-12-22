@@ -148,8 +148,8 @@
     ? { cx: false, title: { zh: who.title.zh.trim(), en: who.title.en.trim() }, face: who.face } : undefined);
   /**
    * A task's card (`schedule-<id>.md`, `kind "task"`, `type "schedule"`), read; none for any other. A task run in a named helper is drawn
-   * from its helper's runs alone: the one at work, else the last it ended, else none; a pause is neither an end nor a failure, so no last
-   * result. A run waiting in its busy helper's line is queued since it joined: the newest of its runs, and its last, until the helper takes
+   * from its helper's runs alone: the one at work, else the last it ended, else none; a pause is no run, so the last
+   * result is the run's before it. A run waiting in its busy helper's line is queued since it joined: the newest of its runs, and its last, until the helper takes
    * it. `runner` is the helper that runs it, none where cx does.
    */
   function readTask(file, raw, facts = factsOf(raw)) {
@@ -158,9 +158,9 @@
     const helped = typeof facts.runner === "string" && facts.runner !== "cx";
     const since = helped && facts.helper && typeof facts.helper === "object" && facts.helper.state === "waiting" ? time(facts.helper.since) : undefined;
     if (since !== undefined && runs.at(-1)?.at === since) runs.splice(-1, 1, { status: "queued", at: since });
-    const newest = runs.at(-1);
+    const newest = runs.findLast((one) => one.status !== "paused");
     const last = helped
-      ? newest === undefined || newest.status === "paused" ? undefined : { status: ["running", "success", "queued"].includes(newest.status) ? newest.status : "error", at: newest.at }
+      ? newest === undefined ? undefined : { status: ["running", "success", "queued"].includes(newest.status) ? newest.status : "error", at: newest.at }
       : facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at) } : undefined;
     // A key acts on the task its file names: the card's own id must agree with the name, or the row has no keys.
     const named = /^schedule-([A-Za-z0-9_-]{1,80})\.md$/.exec(file)?.[1];
@@ -554,6 +554,16 @@
    * own on the computer, bounded at 10 s there: a few seconds apart, a computer that answers slowly is not asked faster than it answers.
    */
   const AGAIN_MS = 3000;
+  /**
+   * What the rows of a page ask of the board waits its turn in one queue, `AT_ONCE` out at once whatever the page draws: the board refuses
+   * a page's asks past 32 out at once, and would refuse the same ones at each read again.
+   */
+  const AT_ONCE = 8, turns = [];
+  let out = 0;
+  const inTurn = async (ask) => {
+    if (out < AT_ONCE) out += 1; else await new Promise((go) => { turns.push(go); });
+    try { return await ask(); } finally { if (turns.length > 0) turns.shift()(); else out -= 1; }
+  };
 
   /**
    * The rows' host: it reads the tab's task cards, holds each row's state, presses a key through the board and draws the rows into
@@ -571,7 +581,7 @@
     const { where, runner, tab } = given;
     const say = given.say ?? (() => {});
     const list = () => (tab === undefined ? board.list() : board.list({ tab }));
-    const readOne = (file) => (tab === undefined ? board.read(file) : board.read({ tab, file }));
+    const readOne = (file) => inTurn(() => (tab === undefined ? board.read(file) : board.read({ tab, file })));
     const isOurs = given.files ?? ((file) => file.startsWith("schedule-"));
 
     const cards = new Map();

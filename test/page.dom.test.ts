@@ -220,7 +220,7 @@ it("the reviewer's projection: a handoff skipped at 13:57 and the helper's end a
   expect(expanded("plain1")[0]).toContain(hm(skipped));
 });
 
-it("a named task's runs are drawn as the card holds them, its helper's: the run waiting in its helper's line as queued, ended runs done, failed, or 已暂停", async () => {
+it("a named task's runs are drawn as the card holds them, its helper's: the run waiting in its helper's line as queued, ended runs done, failed, or 已暂停, its last result the last run's and never a pause's", async () => {
   const handed = at(3, 9, 0);
   const named = (id: string, helper: Card["helper"], runs: Card["runs"]) => card(id, { name: id, runner: "buy-box", last: { status: "success", at: handed }, runs, ...(helper === undefined ? {} : { helper }) });
   const before = { status: "success" as const, at: at(3, 8, 1) };
@@ -240,7 +240,8 @@ it("a named task's runs are drawn as the card holds them, its helper's: the run 
     [["failed", "09:03 失败"], ["done", "08:01 已完成"]], [["todo", "09:04 已暂停"], ["done", "08:01 已完成"]],
   ]);
   const facts = (id: string) => [p.row(id).getAttribute("data-state"), [...p.row(id).querySelectorAll(".tk-facts .tk-mark")].map((mark) => mark.getAttribute("data-step"))];
-  expect([facts("waits"), facts("halted"), facts("held")]).toEqual([["queued", ["queued", "todo"]], ["failed", ["failed", "todo"]], ["waiting", ["todo"]]]);
+  expect([facts("waits"), facts("halted"), facts("held")]).toEqual([["queued", ["queued", "todo"]], ["failed", ["failed", "todo"]], ["waiting", ["done", "todo"]]]);
+  expect(p.row("held").querySelector(".tk-facts")?.textContent).toContain("08:01");
 });
 
 it("▶ calls the scheduler's own /cron run with the task's id and turns while pi has it; handled, the row as the tab reads it, with no sync sent, and the card says the rest", async () => {
@@ -1382,4 +1383,22 @@ it("draws a helper's command among cx's with the helper's face before it, and �
   (row().querySelector('[data-act="remove"]') as unknown as { click(): void }).click();
   await settle();
   expect(p.called.at(-1)).toBe(`cx-background remove 8-bg1-${Date.parse(start)}-helper`);
+});
+
+it("draws every row of a tab with more cards than the board takes asks at once, the ended commands before the tasks", async () => {
+  // As main has them: a tab's files by name, and a page's 33rd ask out at once refused.
+  const p = page([], "zh", Object.fromEntries([
+    ...Array.from({ length: 32 }, (_, n) => command(100 + n, "bg1", at(2, 9, n), { status: "exited", exit: 0, end: at(2, 10, n) })),
+    ...Array.from({ length: 9 }, (_, n) => [`schedule-t${n}.md`, cardText(card(`t${n}`))] as [string, string]),
+  ]));
+  const { read } = p.cxBoard as { read: (file: string) => Promise<string> };
+  let out = 0, refused = 0;
+  p.cxBoard["read"] = async (file: string) => {
+    if (out >= 32) { refused += 1; throw new Error("busy"); }
+    out += 1;
+    try { await new Promise((done) => setTimeout(done, 1)); return await read(file); } finally { out -= 1; }
+  };
+  await vi.waitFor(() => expect(p.document.querySelectorAll(".tk-row").length).toBeGreaterThan(0));
+  await settle();
+  expect([p.document.querySelectorAll('.tk-row[data-kind="command"]').length, p.document.querySelectorAll('.tk-row:not([data-kind="command"])').length, refused]).toEqual([32, 9, 0]);
 });
