@@ -73,10 +73,11 @@ export function runNotice(pi: ExtensionAPI): void {
   });
   pi.on("agent_end", answered);
   // pi works off its follow-ups before it settles: a run still waiting then will never come (a Stop cleared it, or the turn ended in an
-  // error), so it is said stopped and its task let go; the run being answered likewise.
+  // error), so it is said stopped, or failed where no Stop did it, and its task let go; the run being answered likewise.
   const letGo = (): void => {
     answered();
-    for (const run of handed.splice(0)) say(run.key, "stopped", Date.now(), run.at);
+    for (const run of handed.splice(0)) say(run.key, stop === "aborted" ? "stopped" : "failed", Date.now(), run.at);
+    stop = undefined;
   };
   pi.on("agent_settled", letGo);
   pi.on("session_start", (_event, ctx) => {

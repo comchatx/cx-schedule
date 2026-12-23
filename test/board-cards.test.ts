@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { boardCards, cardOf, cardText, helperFacts, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, readCard, helperRun, endedRun, readHelped, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
+import { boardCards, cardOf, cardText, helperFacts, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, readCard, helperRun, endedRun, readHelped, type Run, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
 import { scratch } from "./pi.js";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -87,21 +87,21 @@ it("reads a helper's facts from a taker's report, on a run's state or alone, by 
   expect(cardText(cardOf(task(), undefined, faces)!)).not.toContain("\nwho:");
 });
 
-it("carries beside the scheduler's last what the named helper did with the run: waiting, running, its end, or not started", () => {
+it("carries beside the scheduler's last what the named helper did with the run: running, or waiting as an older cx-subagents says it, its end, or not started", () => {
   const at = Date.parse("2026-12-11T09:00:00.000Z");
-  expect(helperRun({ version: 1, key: ID, agent: "buy-box", state: "waiting", at })).toEqual({ key: ID, run: { state: "waiting", since: "2026-12-11T09:00:00.000Z" } });
+  expect(helperRun({ version: 1, key: ID, agent: "buy-box", state: "waiting", at })).toEqual({ key: ID, run: { state: "running", started: "2026-12-11T09:00:00.000Z" } });
   expect(helperRun({ version: 1, key: ID, agent: "buy-box", state: "running", at })).toEqual({ key: ID, run: { state: "running", started: "2026-12-11T09:00:00.000Z" } });
   expect(helperRun({ version: 1, key: ID, agent: "buy-box", state: "done", at: at + 60_000, started: at })).toEqual({ key: ID, run: { state: "done", started: "2026-12-11T09:00:00.000Z", ended: "2026-12-11T09:01:00.000Z" } });
   expect(helperRun({ version: 1, key: ID, agent: "buy-box", state: "not-started", at })).toEqual({ key: ID, run: { state: "not-started", at: "2026-12-11T09:00:00.000Z" } });
   for (const bad of [{ version: 2, key: ID, state: "waiting", at }, { version: 1, state: "waiting", at }, { version: 1, key: ID, state: "waiting" }, undefined]) expect(helperRun(bad)).toBeUndefined();
   const named = task({ prompt: "helper: buy-box\nCheck.", lastStatus: "success", lastRunAt: "2026-12-11T09:00:00.500Z" });
-  const card = cardOf(named, { now: { state: "waiting", since: "2026-12-11T09:00:00.000Z" }, runs: [] })!;
+  const card = cardOf(named, { now: { state: "running", started: "2026-12-11T09:00:00.000Z" }, runs: [] })!;
   // The scheduler's record says the run was handed over: a named task's card carries none of it as its last run.
-  expect([card.last, card.helper]).toEqual([undefined, { state: "waiting", since: "2026-12-11T09:00:00.000Z" }]);
+  expect([card.last, card.helper]).toEqual([undefined, { state: "running", started: "2026-12-11T09:00:00.000Z" }]);
   expect(cardText(card)).not.toMatch(/^last: /m);
   expect(cardOf(task({ lastStatus: "success", lastRunAt: "2026-12-11T09:00:00.500Z" }))!.last).toEqual({ status: "success", at: "2026-12-11T09:00:00.500Z" });
-  expect(cardText(card)).toContain('\nhelper: {"state":"waiting","since":"2026-12-11T09:00:00.000Z"}\n');
-  expect(cardOf(task(), { now: { state: "waiting", since: "2026-12-11T09:00:00.000Z" }, runs: [] })).not.toHaveProperty("helper");
+  expect(cardText(card)).toContain('\nhelper: {"state":"running","started":"2026-12-11T09:00:00.000Z"}\n');
+  expect(cardOf(task(), { now: { state: "running", started: "2026-12-11T09:00:00.000Z" }, runs: [] })).not.toHaveProperty("helper");
   expect(cardOf(named)).not.toHaveProperty("helper");
 });
 
@@ -110,19 +110,20 @@ it("a named task's runs are its helper's: the runs it ended and the one at work;
   // The scheduler records a run at each minute, the skipped one too.
   const history = [first, skipped, next].map((createdAt, n) => ({ id: String(n), status: "success", message: "Run completed", createdAt }));
   const named = task({ prompt: "helper: buy-box\nCheck.", lastStatus: "success", lastRunAt: next, runHistory: history });
-  expect(cardOf(named, { now: { state: "running", since: first, started: "2026-12-11T09:00:01.000Z" }, runs: [] })!.runs).toEqual([{ status: "running", at: "2026-12-11T09:00:01.000Z" }]);
+  expect(cardOf(named, { now: { state: "running", started: "2026-12-11T09:00:01.000Z" }, runs: [] })!.runs).toEqual([{ status: "running", at: "2026-12-11T09:00:01.000Z" }]);
   const done = { status: "success" as const, at: "2026-12-11T09:01:30.000Z" };
-  expect(cardOf(named, { now: { state: "done", since: first, started: "2026-12-11T09:00:01.000Z", ended: done.at }, runs: [done] })!.runs).toEqual([done]);
-  expect(cardOf(named, { now: { state: "running", since: next, started: "2026-12-11T09:02:01.000Z" }, runs: [done] })!.runs).toEqual([done, { status: "running", at: "2026-12-11T09:02:01.000Z" }]);
+  expect(cardOf(named, { now: { state: "done", started: "2026-12-11T09:00:01.000Z", ended: done.at }, runs: [done] })!.runs).toEqual([done]);
+  expect(cardOf(named, { now: { state: "running", started: "2026-12-11T09:02:01.000Z" }, runs: [done] })!.runs).toEqual([done, { status: "running", at: "2026-12-11T09:02:01.000Z" }]);
   // With nothing heard of its helper, a named task draws no runs; a task cx runs itself keeps the scheduler's.
   expect(cardOf(named)!.runs).toEqual([]);
   expect(cardOf(task({ runHistory: history }))!.runs).toHaveLength(3);
   expect([endedRun({ state: "failed", ended: next }), endedRun({ state: "stopped", ended: next }), endedRun({ state: "paused", ended: next }), endedRun({ state: "running", started: next })])
-    .toEqual([{ status: "error", at: next }, { status: "error", at: next }, { status: "paused", at: next }, undefined]);
-  // A task cx runs itself: its last is the last run's end, and never a pause's.
-  const pause = { status: "paused" as const, at: next };
-  expect([cardOf(task(), { runs: [done, pause] })!.last, cardOf(task(), { runs: [pause] })!.last]).toEqual([done, undefined]);
-  expect(SKILL).toContain("The task's row on 定时任务 draws the helper's runs as that plugin says them: waiting (排队中), at work, then done, paused or failed. The scheduler's own record of each hand-over is not drawn.");
+    .toEqual([{ status: "error", at: next }, { status: "stopped", at: next }, { status: "paused", at: next }, undefined]);
+  // A task cx runs itself: its last is the last run's end, called what it was, and never a pause's.
+  const own = (...runs: Run[]) => cardOf(task(), { runs })!.last;
+  const stopped: Run = { status: "stopped", at: next }, pause: Run = { status: "paused", at: next };
+  expect([own(done, stopped), own(done, pause), own(stopped, pause), own(pause)]).toEqual([stopped, done, stopped, undefined]);
+  expect(SKILL).toContain("The task's row on 定时任务 draws the helper's runs as that plugin says them: at work, then done, stopped, paused or failed. The scheduler's own record of each hand-over is not drawn.");
   // A run its helper could not start is drawn failed, and the task is left on with its next time.
   expect(endedRun({ state: "not-started", at: next })).toEqual({ status: "error", at: next });
   const notStarted = cardOf({ ...named, nextRunAt: "2026-12-11T09:03:00.000Z" }, { now: { state: "not-started", at: next }, runs: [{ status: "error", at: next }] })!;

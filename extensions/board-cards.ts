@@ -39,18 +39,18 @@ export function namedHelper(prompt: unknown): { readonly agent: string; readonly
  */
 export const RUN_STATE = "cx-schedule:run:v1:state";
 /**
- * What the helper did with the task's last run, as this conversation heard it: `waiting` in its helper's line since `since`; `running`
+ * What the helper did with the task's last run, as this conversation heard it: `running`
  * since `started`; its run's end (`done`, `failed`, `stopped`, `paused`, `timeout`) with `started` and `ended`; or `not-started` at `at`.
  */
-export type HelperRun = { readonly state: string; readonly since?: string; readonly started?: string; readonly ended?: string; readonly at?: string };
+export type HelperRun = { readonly state: string; readonly started?: string; readonly ended?: string; readonly at?: string };
 /** A run's state as the card holds it; none where it does not read as one. */
 export function helperRun(data: unknown): { readonly key: string; readonly run: HelperRun } | undefined {
   const said = typeof data === "object" && data !== null ? data as Record<string, unknown> : {};
   const key = said["key"], state = said["state"], at = said["at"], started = said["started"];
   if (said["version"] !== 1 || typeof key !== "string" || typeof state !== "string" || typeof at !== "number" || !Number.isFinite(at)) return undefined;
   const iso = (ms: number): string => new Date(ms).toISOString();
-  if (state === "waiting") return { key, run: { state, since: iso(at) } };
-  if (state === "running") return { key, run: { state, started: iso(at) } };
+  // `waiting` is said by a cx-subagents before 0.22.0, whose helpers took one job at a time.
+  if (state === "running" || state === "waiting") return { key, run: { state: "running", started: iso(at) } };
   if (state === "not-started") return { key, run: { state, at: iso(at) } };
   return { key, run: { state, ...(typeof started === "number" && Number.isFinite(started) ? { started: iso(started) } : {}), ended: iso(at) } };
 }
@@ -85,7 +85,7 @@ export function readHelped(dir: string): Map<string, Run[]> {
     const line = (key: string): unknown => { try { return JSON.parse(new RegExp(`^${key}: (.+)$`, "m").exec(body)?.[1] ?? "null"); } catch { return null; } };
     const runs = line("runs");
     if (typeof line("runner") !== "string" || !Array.isArray(runs)) continue;
-    found.set(id, runs.filter((one): one is Run => typeof one?.at === "string" && (one.status === "success" || one.status === "error" || one.status === "paused")));
+    found.set(id, runs.filter((one): one is Run => typeof one?.at === "string" && (one.status === "success" || one.status === "error" || one.status === "stopped" || one.status === "paused")));
   }
   return found;
 }
@@ -109,7 +109,7 @@ export type Card = {
   /** Who runs it: the helper its prompt's first line names, else `cx`. */
   readonly runner: string;
   readonly next?: string;
-  readonly last?: { readonly status: "running" | "success" | "error"; readonly at: string };
+  readonly last?: { readonly status: "running" | "success" | "error" | "stopped"; readonly at: string };
   /** What the scheduler keeps of the task's history (at most 25, the oldest first): each run, pause and resume, with when it began. */
   readonly runs: readonly Run[];
   /** On the organisation's board: the person whose conversation holds the task, by the id their board is keyed by. */
@@ -119,7 +119,7 @@ export type Card = {
   /** For a task run in a named helper, the helper's facts as last said on the bus: its row draws the helper's face by them. */
   readonly who?: Who;
 };
-export type Run = { readonly status: "running" | "success" | "error" | "paused" | "resumed"; readonly at: string };
+export type Run = { readonly status: "running" | "success" | "error" | "stopped" | "paused" | "resumed"; readonly at: string };
 
 /** The scheduler's key for a conversation (`sessionStorageKey`): the sha256 of its id, in hexadecimal. */
 export const conversationKey = (sessionId: string): string => createHash("sha256").update(sessionId).digest("hex");
@@ -201,19 +201,19 @@ const runsOf = (task: Stored): Run[] => history(task).flatMap((one) => {
 export type Helped = { readonly now?: HelperRun; readonly runs: readonly Run[] };
 /** How many of a helper's ended runs a card keeps, as many as the scheduler keeps of a task's history. */
 const HELPED_KEPT = 25;
-/** A helper's end as a run on the card: done is done; paused is paused; any other end failed. */
+/** A helper's end as a run on the card: done is done; stopped and paused are what they are; any other end failed. */
 export const endedRun = (run: HelperRun): Run | undefined => {
   const at = run.ended ?? run.at;
-  if (at === undefined || run.state === "waiting" || run.state === "running") return undefined;
-  return { status: run.state === "done" ? "success" : run.state === "paused" ? "paused" : "error", at };
+  if (at === undefined || run.state === "running") return undefined;
+  return { status: run.state === "done" ? "success" : run.state === "stopped" || run.state === "paused" ? run.state : "error", at };
 };
 /**
- * A named task's runs are its helper's: each run the helper ended, then the one waiting or at work. The scheduler's records of such a
+ * A named task's runs are its helper's: each run the helper ended, then the one at work. The scheduler's records of such a
  * task say it handed the run over, not that the run was done, and are not drawn.
  */
 function helperRuns(helped: Helped | undefined): Run[] {
   const now = helped?.now;
-  const at = now?.state === "running" ? now.started ?? now.since : now?.state === "waiting" ? now.since : undefined;
+  const at = now?.state === "running" ? now.started : undefined;
   return [...(helped?.runs ?? []), ...(at === undefined ? [] : [{ status: "running" as const, at }])].slice(-HELPED_KEPT);
 }
 
@@ -230,8 +230,7 @@ export function cardOf(task: Stored, helped?: Helped, faces: ReadonlyMap<string,
   // A pause is no run: the last is the run's before it.
   const newest = own?.findLast((one) => one.status !== "paused");
   const last = named !== undefined ? undefined : own === undefined ? lastOf(task)
-    : newest === undefined || newest.status === "resumed" ? undefined
-    : { status: newest.status === "running" || newest.status === "success" ? newest.status : "error" as const, at: newest.at };
+    : newest === undefined || newest.status === "paused" || newest.status === "resumed" ? undefined : { status: newest.status, at: newest.at };
   return {
     file: `${PREFIX}${task.id}.md`, id: task.id, name,
     schedule: { type: typeof task.type === "string" ? task.type : "", expr: typeof task.schedule === "string" ? task.schedule.trim() : "" },
@@ -388,9 +387,7 @@ export function boardCards(pi: ExtensionAPI): void {
     }
     const said = helperRun(data);
     if (said === undefined) return;
-    // One occurrence's states keep the time it came due; a new `waiting` is a new occurrence.
-    const before = helpers.get(said.key);
-    const now = said.run.state === "waiting" || before?.now?.since === undefined ? said.run : { ...said.run, since: before.now.since };
+    const before = helpers.get(said.key), now = said.run;
     const ended = endedRun(now);
     const runs = ended === undefined || before?.runs.some((one) => one.at === ended.at) === true ? before?.runs ?? [] : [...(before?.runs ?? []), ended].slice(-HELPED_KEPT);
     helpers.set(said.key, { now, runs });

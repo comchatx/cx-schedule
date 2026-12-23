@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0
+
+- A task its helper runs is drawn 正在运行 from when it comes due, as cx-subagents 0.22.0 puts the work into the helper at once: 排队中 / "Queued" is gone. What an older cx-subagents says as `waiting` is drawn the same.
+- A run the seller stopped reads 已停止 / Stopped with its own mark, and no longer 失败 / Failed. Runs already listed as failed stay so.
+- Rows taken off a page read nothing more; put back, they are read again.
+
 ## 0.13.1
 
 - 后台任务 shows every scheduled task and background command. With more than 32 of them, the rest did not show, scheduled tasks first; the tasks themselves ran as before.
