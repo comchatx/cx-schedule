@@ -24,7 +24,7 @@ type Press = { focus(): void; click(): void };
  * (`list({ tab })`, `read({ tab, file })`) and holds nothing in the page's own tab. The page's script is the module and one line that
  * places the element.
  */
-function host(files: Card[], attrs: Record<string, string>, answer: () => Promise<string> = () => Promise.resolve("handled"), tag = "cx-schedule-tasks", extra: Record<string, string> = {}) {
+function host(files: Card[], attrs: Record<string, string>, answer: () => Promise<string> = () => Promise.resolve("handled"), tag = "cx-schedule-tasks", extra: Record<string, string> = {}, lists: () => Promise<void> = async () => undefined) {
   const window = new Window({ url: "https://pages.invalid/", settings: { disableJavaScriptEvaluation: true } });
   windows.push(window);
   window.document.write('<!doctype html><html><head></head><body class="kit"><main id="host"><h1>Buy Box</h1><div id="here"></div><p id="stores">stores</p></main></body></html>');
@@ -33,23 +33,24 @@ function host(files: Card[], attrs: Record<string, string>, answer: () => Promis
   const heard = new Map<string, (() => void)[]>();
   const asked: string[] = [];
   const ticks: (() => void)[] = [];
+  const later: (() => void)[] = [];
   const called: string[] = [];
   const named = (given: unknown): string => { const one = given as { tab?: unknown; file?: unknown }; if (one?.tab !== "background-tasks") throw new Error("no_reach"); return String(one.file); };
   const cxBoard = {
     context: { locale: "zh" },
     on: (name: string, listener: () => void) => { heard.set(name, [...(heard.get(name) ?? []), listener]); },
-    list: async (given?: { tab?: string }) => { asked.push(`list ${given?.tab}`); if (given?.tab !== "background-tasks") return []; return [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })); },
+    list: async (given?: { tab?: string }) => { asked.push(`list ${given?.tab}`); await lists(); if (given?.tab !== "background-tasks") return []; return [...store].map(([file, one]) => ({ file, modified: one.modified, size: one.text.length })); },
     read: async (given: unknown) => { const file = named(given); asked.push(`read ${file}`); const one = store.get(file); if (one === undefined) throw new Error("no_file"); return one.text; },
     command: async (name: string, text: string) => { called.push(`${name} ${text}`); return answer(); },
   };
   Object.assign(window, { cxBoard });
   const place = `const part = document.createElement("${tag}"); ${Object.entries(attrs).map(([key, value]) => `part.setAttribute(${JSON.stringify(key)}, ${JSON.stringify(value)});`).join(" ")} document.getElementById("here").append(part);`;
-  new Function("window", "document", "setInterval", `${rowModule}\n${commandModule}\n${place}`)(window, window.document, (tick: () => void) => { ticks.push(tick); return 0; });
+  new Function("window", "document", "setInterval", "setTimeout", `${rowModule}\n${commandModule}\n${place}`)(window, window.document, (tick: () => void) => { ticks.push(tick); return 0; }, (done: () => void, ms: number) => (ms === 3000 ? later.push(done) : setTimeout(done, ms)));
   const where = window.document.querySelector(`#here > ${tag}`)!;
   const names = () => [...where.querySelectorAll(".tk-row .tk-name")].map((one) => one.textContent);
   const press = (selector: string) => { const one = where.querySelector(selector) as unknown as Press | null; if (one === null) throw new Error(`no ${selector}`); one.focus(); one.click(); };
   const hear = async (name: string) => { for (const one of heard.get(name) ?? []) one(); await settle(); };
-  return { window, document: window.document, board: cxBoard, where, store, asked, called, ticks, names, press, hear };
+  return { window, document: window.document, board: cxBoard, where, store, asked, called, ticks, later, names, press, hear };
 }
 
 it("draws the tasks of the helper the element names, read from cx-schedule's tab by name, the page's own words left as they were", async () => {
@@ -176,4 +177,22 @@ it("reads and ticks no more once its element is off the page, and reads again pu
   for (const tick of p.ticks) tick();
   await settle();
   expect(p.asked).toHaveLength(again);
+});
+
+it("asks no more for a list it never had once its element is off the page, a read that waited included, and asks again put back", async () => {
+  let fail: ((error: Error) => void) | undefined;
+  const p = host([card("t1", { runner: "buy-box" })], {}, undefined, undefined, undefined, () => new Promise((_done, no) => { fail = no; }));
+  await settle();
+  await p.hear("files");
+  expect(p.asked).toHaveLength(1);
+  p.where.remove();
+  fail!(new Error("unavailable"));
+  await settle();
+  for (const again of p.later.splice(0)) again();
+  await settle();
+  expect(p.asked).toHaveLength(1);
+  p.document.getElementById("here")!.append(p.where);
+  for (const tick of p.ticks) tick();
+  await settle();
+  expect(p.asked).toHaveLength(2);
 });

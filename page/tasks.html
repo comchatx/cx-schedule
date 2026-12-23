@@ -753,12 +753,14 @@
     let next = null;
     let again = null;
     let away = false;
+    let shown = false;
     const arm = () => { again ??= setTimeout(() => { again = null; read(); }, AGAIN_MS); };
     function read() {
       // A part taken off its page reads no more; put back, its next tick reads.
-      if (known && !where.isConnected) { away = true; return Promise.resolve(); }
+      shown ||= where.isConnected;
+      if (shown && !where.isConnected) { away = true; return Promise.resolve(); }
       if (current === null) return begin();
-      const after = () => { next = null; return begin(); };
+      const after = () => { next = null; return read(); };
       next ??= current.done.then(after, after);
       return next;
     }
