@@ -119,6 +119,9 @@ it("a named task's runs are its helper's: the runs it ended and the one at work;
   expect(cardOf(task({ runHistory: history }))!.runs).toHaveLength(3);
   expect([endedRun({ state: "failed", ended: next }), endedRun({ state: "stopped", ended: next }), endedRun({ state: "paused", ended: next }), endedRun({ state: "running", started: next })])
     .toEqual([{ status: "error", at: next }, { status: "error", at: next }, { status: "paused", at: next }, undefined]);
+  // A task cx runs itself: its last is the last run's end, and never a pause's.
+  const pause = { status: "paused" as const, at: next };
+  expect([cardOf(task(), { runs: [done, pause] })!.last, cardOf(task(), { runs: [pause] })!.last]).toEqual([done, undefined]);
   expect(SKILL).toContain("The task's row on 定时任务 draws the helper's runs as that plugin says them: at work, then done, paused or failed. The scheduler's own record of each hand-over is not drawn.");
   // A run its helper could not start is drawn failed, and the task is left on with its next time.
   expect(endedRun({ state: "not-started", at: next })).toEqual({ status: "error", at: next });
