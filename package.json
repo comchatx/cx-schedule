@@ -92,7 +92,7 @@
       "./extensions/board-cards.ts",
       "./extensions/run-notice.ts",
       "./extensions/in-helper.ts",
-      "./extensions/interval-says.ts"
+      "./extensions/when-it-runs.ts"
     ],
     "skills": [
       "./skills"
