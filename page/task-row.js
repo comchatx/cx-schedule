@@ -41,10 +41,10 @@
      face holds it: set on the same element, cx's colours and the pair would each name the other. */
   .tk-who[data-who="helper"] > svg { --cx-forest: var(--a); --cx-forest-shade: var(--a); --cx-sand: var(--b); --cx-sand-shade: var(--b); }
   .tk-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-5); margin: 0; font-variant-numeric: tabular-nums; }
+  .tk-facts:empty { display: none; }
   .tk-facts > .tk-end { margin-inline-start: auto; }
   .tk-fact { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
   .tk-fact[data-step="todo"], .tk-fact[data-step="now"], .tk-age[data-since] { color: var(--ink); }
-  .tk-every > code { font-size: var(--size-caption); }
   .tk-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--size-small); height: var(--size-small); }
   .tk-mark > svg { display: block; width: var(--size-small); height: var(--size-small); }
   .tk-mark[data-step="done"] { color: var(--quiet); }
@@ -288,22 +288,22 @@
     }
     /** A time as a row's time says it: the clock alone for today's, the day before it for any other (tomorrow's as Claude's 明天). */
     const rowTime = (ms) => (dayKey(ms) === dayKey(Date.now()) ? clock(ms) : `${dayName(ms)}${zh() ? " " : ", "}${clock(ms)}`);
-    /** A schedule as it is stored, in Claude's words for its list where they fit; any other expression as stored, in the face for code. */
+    /** A schedule in Claude's words for its list where they fit; any other is left out, and the row's next run says when. */
     function everyWords(schedule) {
       const expr = String(schedule?.expr ?? "").trim();
       if (schedule?.type === "interval") {
         const hours = /^(\d+)h$/.exec(expr);
         if (hours !== null && Number(hours[1]) > 0) return Number(hours[1]) === 1 ? w().hourly : w().everyHours(Number(hours[1]));
-        return h("code", { dir: "ltr" }, expr);
+        return undefined;
       }
       if (schedule?.type === "once") return w().once;
-      if (schedule?.type !== "cron") return h("code", { dir: "ltr" }, expr);
+      if (schedule?.type !== "cron") return undefined;
       const parts = expr.split(/\s+/);
       const [minute, hour, dom, month, dow] = parts;
       const at = () => `${two(Number(hour))}:${two(Number(minute))}`;
       const minuteOk = /^\d+$/.test(minute ?? "") && Number(minute) < 60;
       const hourOk = /^\d+$/.test(hour ?? "") && Number(hour) < 24;
-      // A step is even only where it divides the hour or the day: any other is left as stored.
+      // A step is even only where it divides the hour or the day: any other has no words.
       const step = (field, of) => { const n = Number(/^\*\/(\d+)$/.exec(field ?? "")?.[1]); return n > 0 && n < of && of % n === 0 ? n : undefined; };
       if (parts.length === 5 && dom === "*" && month === "*" && dow === "*") {
         const minutes = minute === "*" ? 1 : step(minute, 60), hours = step(hour, 24);
@@ -316,7 +316,7 @@
         if (dow === "1-5") return w().weekdays(at());
         if (/^[0-7](,[0-7])*$/.test(dow ?? "")) return w().weekly(w().dayList(dow.split(",").map((day) => w().dayNames[Number(day) % 7])), at());
       }
-      return h("code", { dir: "ltr" }, expr);
+      return undefined;
     }
 
     // ---- Marks and facts ----
@@ -350,7 +350,7 @@
 
     function facts(one) {
       const status = one.last?.status;
-      const every = h("span", { class: "tk-every" }, everyWords(one.schedule));
+      const said = everyWords(one.schedule), every = said === undefined ? null : h("span", { class: "tk-every" }, said);
       // Off, a task has no next run (the scheduler drops it), and none comes while its helper is paused: nothing is drawn in its place.
       const later = one.enabled && !one.who?.paused && one.next !== undefined ? fact("todo", one.next, true) : null;
       if (fit === "card") {
@@ -358,7 +358,7 @@
         // its age stay together.
         const last = one.last === undefined ? null : status === "running" ? h("span", { class: "tk-pair" }, fact("now", one.last.at), age(one.last.at))
           : fact(STEP[status] ?? "done", one.last.at);
-        return h("p", { class: "bp-line tk-facts" }, h("span", { class: "tk-was" }, every, last), later);
+        return h("p", { class: "bp-line tk-facts" }, every === null && last === null ? null : h("span", { class: "tk-was" }, every, last), later);
       }
       const last = one.last === undefined ? null : status === "running" ? [fact("now", one.last.at), age(one.last.at)]
         : fact(STEP[status] ?? "done", one.last.at);
