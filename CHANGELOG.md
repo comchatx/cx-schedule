@@ -2,7 +2,8 @@
 
 ## 0.15.1
 
-- When cx makes a task of the `interval` kind, the answer it gets says that the count begins anew each time the plugins are loaded and each time cx's computer starts, and that a `cron` time keeps through both.
+- When cx makes a task of the `interval` kind, the answer it gets says that the count of an enabled one begins anew whenever its scheduler loads it, as after an update of a plugin or a restart, and that a `cron` keeps its clock times.
+- The skill says that a scheduler belongs to one person's session and loads that session's tasks when it starts. It said that every start of cx's computer loads every task.
 
 ## 0.15.0
 
