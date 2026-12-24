@@ -12,7 +12,7 @@ description: "Scheduled tasks in cx's computer (cx 的电脑), in the cloud and 
 - A task that stands as an `interval` is moved to the clock by `scheduler_update` with its `taskId`, `type: "cron"` and the `schedule`: the same task, its name, prompt and runs kept. Nothing moves by itself.
 - A `cron` or `interval` task has no end of its own: it runs until it is switched off or deleted, and a `cron` with a day and a month comes round again the next year.
 - A task that runs more often than cx's computer's idle threshold keeps it awake, and that time is billed.
-- A `cron` schedule, and a `once` date and time written with no zone, is read in the seller's time zone, which cx's computer keeps; `date '+%F %T %Z %z'` prints it. `nextRunAt` gives the same moment in UTC.
+- A `cron` schedule, and a `once` date and time written with no zone, is read in the seller's time zone, which cx's computer keeps; `date '+%F %T %Z %z'` prints it. The scheduler's answers give `nextRunAt` in that zone.
 
 ## Where a task lands
 

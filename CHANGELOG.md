@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- The answers of the `scheduler_*` tools give a task's next run in the seller's time zone, with its offset. They gave it in UTC.
+
 ## 0.15.1
 
 - When cx makes a scheduled task of any kind, the answer it gets says that the task runs only while cx's computer is on, that a run missed is not made up, and when the computer switches itself off; for an `interval`, also that its count begins anew whenever its scheduler loads it. The list of tasks says it too, once.
