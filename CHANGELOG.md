@@ -2,8 +2,9 @@
 
 ## 0.14.1
 
-- A task's row says more schedules in words: 每 3 分钟 / Every 3 minutes, 每分钟 / Every minute, 每 2 小时 / Every 2 hours, and chosen weekdays, 每周一、周三 08:30 / Every Monday and Wednesday at 08:30. A step that does not divide the hour or the day, and any other schedule, stays as stored.
-- The skill calls cx's computer that, and no longer "the box".
+- A task's row says more schedules in words: 每 3 分钟 / Every 3 minutes, 每分钟 / Every minute, 每 2 小时 / Every 2 hours, and chosen weekdays, 每周一、三 08:30 / Every Monday and Wednesday at 08:30. A step that does not divide the hour or the day, and any other schedule, stays as stored. A line too long for a narrow card wraps.
+- The skill calls cx's computer that, and no longer "the box", and says that it is in the cloud and not the seller's own.
+- The skill says that a `cron` or `interval` task has no end of its own, and that a helper cannot switch a task off.
 
 ## 0.14.0
 

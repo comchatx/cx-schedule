@@ -105,7 +105,7 @@ it("says a common cron as a person would, in both languages; a step the clock do
   const said = [
     ["*/3 * * * *", "每 3 分钟", "Every 3 minutes"], ["* * * * *", "每分钟", "Every minute"], ["*/1 * * * *", "每分钟", "Every minute"],
     ["17 */2 * * *", "每 2 小时", "Every 2 hours"], ["17 */1 * * *", "每小时", "Hourly"],
-    ["30 8 * * 1,3,5", "每周一、周三、周五 08:30", "Every Monday, Wednesday, and Friday at 08:30"], ["0 9 * * 6,0", "每周六、周日 09:00", "Every Saturday and Sunday at 09:00"],
+    ["30 8 * * 1,3,5", "每周一、三、五 08:30", "Every Monday, Wednesday and Friday at 08:30"], ["0 9 * * 6,0", "每周六、日 09:00", "Every Saturday and Sunday at 09:00"],
     ["*/7 * * * *", "*/7 * * * *", "*/7 * * * *"], ["0 */5 * * *", "0 */5 * * *", "0 */5 * * *"], ["*/60 * * * *", "*/60 * * * *", "*/60 * * * *"],
     ["*/3 9 * * *", "*/3 9 * * *", "*/3 9 * * *"], ["*/3 */2 * * *", "*/3 */2 * * *", "*/3 */2 * * *"], ["*/3 * 1 * *", "*/3 * 1 * *", "*/3 * 1 * *"],
   ] as const;

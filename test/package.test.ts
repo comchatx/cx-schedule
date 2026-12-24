@@ -30,7 +30,7 @@ it("is @comchatx/cx-schedule, and its skill says how it installs, that it needs 
   expect([manifest()["name"], manifest()["repository"]["url"]]).toEqual(["@comchatx/cx-schedule", "git+https://github.com/comchatx/cx-schedule.git"]);
   const { loader } = await loadPackage(ROOT);
   const [skill] = loader.getSkills().skills;
-  expect(skill!.description).toContain("`pi install -l npm:@comchatx/cx-schedule` run in /tenant (without -l it is gone at the computer's next start)");
+  expect(skill!.description).toContain("`pi install -l npm:@comchatx/cx-schedule` run in /tenant (without -l it is gone at cx's computer's next start)");
   expect(skill!.description).toContain("cx-schedule needs `@amaster.ai/pi-task-scheduler`: where no `scheduler_*` tool is there, the scheduler is not installed, and the seller installs it in Plugins");
   const body = readFileSync(join(ROOT, "skills", "cx-schedule", "SKILL.md"), "utf8");
   // What the signed README says of a time that falls while the computer is off.

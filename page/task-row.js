@@ -44,7 +44,6 @@
   .tk-facts > .tk-end { margin-inline-start: auto; }
   .tk-fact { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
   .tk-fact[data-step="todo"], .tk-fact[data-step="now"], .tk-age[data-since] { color: var(--ink); }
-  .tk-every { white-space: nowrap; }
   .tk-every > code { font-size: var(--size-caption); }
   .tk-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--size-small); height: var(--size-small); }
   .tk-mark > svg { display: block; width: var(--size-small); height: var(--size-small); }
@@ -95,7 +94,7 @@
     zh: {
       seconds: (n) => `${n} 秒`, minutes: (n) => `${n} 分钟`, hoursMinutes: (hr, m) => `${hr} 小时 ${m} 分钟`,
       schedule: "定时任务",
-      hourly: "每小时", daily: (t) => `每天 ${t}`, weekly: (day, t) => `每${day} ${t}`, weekdays: (t) => `工作日 ${t}`, everyHours: (n) => `每 ${n} 小时`, everyMinutes: (n) => `每 ${n} 分钟`, everyMinute: "每分钟", dayList: (days) => days.join("、"), once: "不重复",
+      hourly: "每小时", daily: (t) => `每天 ${t}`, weekly: (day, t) => `每${day} ${t}`, weekdays: (t) => `工作日 ${t}`, everyHours: (n) => `每 ${n} 小时`, everyMinutes: (n) => `每 ${n} 分钟`, everyMinute: "每分钟", dayList: (days) => days.map((day, n) => (n === 0 ? day : day.slice(1))).join("、"), once: "不重复",
       dayNames: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
       step: { todo: "下次运行", now: "正在运行", done: "已完成", failed: "失败", stopped: "已停止" },
       ran: (t) => `已运行 ${t}`,
@@ -113,7 +112,7 @@
     en: {
       seconds: (n) => `${n} sec`, minutes: (n) => `${n} min`, hoursMinutes: (hr, m) => `${hr} hr ${m} min`,
       schedule: "Scheduled tasks",
-      hourly: "Hourly", daily: (t) => `Daily at ${t}`, weekly: (day, t) => `Every ${day} at ${t}`, weekdays: (t) => `Weekdays at ${t}`, everyHours: (n) => `Every ${n} hours`, everyMinutes: (n) => `Every ${n} minutes`, everyMinute: "Every minute", dayList: (days) => new Intl.ListFormat("en-US").format(days), once: "Once",
+      hourly: "Hourly", daily: (t) => `Daily at ${t}`, weekly: (day, t) => `Every ${day} at ${t}`, weekdays: (t) => `Weekdays at ${t}`, everyHours: (n) => `Every ${n} hours`, everyMinutes: (n) => `Every ${n} minutes`, everyMinute: "Every minute", dayList: (days) => new Intl.ListFormat("en-GB").format(days), once: "Once",
       dayNames: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
       step: { todo: "Next run", now: "Running now", done: "Done", failed: "Failed", stopped: "Stopped" },
       ran: (t) => `Running for ${t}`,
