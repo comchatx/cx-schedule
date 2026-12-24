@@ -26,7 +26,14 @@ it("the answer that makes a task of any kind, or gives one its kind, says after 
   expect(all.map((one) => one.slice(1))).toEqual([[`${RUNS} ${INTERVAL}`], [RUNS], [RUNS], [RUNS], [`${RUNS} ${INTERVAL}`]]);
 }, 30_000);
 
-it("any other answer is the scheduler's own alone: a task that was not made, a list, a task's name changed", async () => {
-  const all = await answers(make("interval", "30m"), make("interval", "soon"), () => ["scheduler_list", {}], (taskId) => ["scheduler_update", { taskId, name: "Another" }]);
-  expect(all.map((one) => one.length)).toEqual([2, 1, 1, 1]);
+it("a list of tasks says it once after them all, with the interval's part where one of them is an interval", async () => {
+  const list = (): [string, Input] => ["scheduler_list", {}];
+  const all = await answers(make("cron", "*/30 * * * *"), make("once", "+2h"), list, make("interval", "30m"), list);
+  expect([all[2]!, all[4]!].map((one) => [(JSON.parse(one[0]!) as unknown[]).length, ...one.slice(1)])).toEqual([[2, RUNS], [3, `${RUNS} ${INTERVAL}`]]);
+}, 30_000);
+
+it("any other answer is the scheduler's own alone: a list of none, a task that was not made, a task's name changed", async () => {
+  const none = await answers(() => ["scheduler_list", {}]);
+  const all = await answers(make("interval", "30m"), make("interval", "soon"), (taskId) => ["scheduler_update", { taskId, name: "Another" }]);
+  expect([...none, ...all].map((one) => one.length)).toEqual([1, 2, 1, 1]);
 }, 30_000);

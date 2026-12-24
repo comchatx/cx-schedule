@@ -2,7 +2,7 @@
 
 ## 0.15.1
 
-- When cx makes a scheduled task of any kind, the answer it gets says that the task runs only while cx's computer is on, that a run missed is not made up, and when the computer switches itself off; for an `interval`, also that its count begins anew whenever its scheduler loads it.
+- When cx makes a scheduled task of any kind, the answer it gets says that the task runs only while cx's computer is on, that a run missed is not made up, and when the computer switches itself off; for an `interval`, also that its count begins anew whenever its scheduler loads it. The list of tasks says it too, once.
 - The skill says that a scheduler belongs to one person's session and loads that session's tasks when it starts. It said that every start of cx's computer loads every task.
 
 ## 0.15.0
