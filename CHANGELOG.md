@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.1
+
+- When cx makes a task of the `interval` kind, the answer it gets says that the count begins anew each time the plugins are loaded and each time cx's computer starts, and that a `cron` time keeps through both.
+
 ## 0.15.0
 
 - A task whose helper is paused shows no next run and no ▶, on 后台任务 and on the helper's card; the switch stays as it is. It needs cx-subagents 0.23.0.
