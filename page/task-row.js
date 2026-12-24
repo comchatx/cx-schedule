@@ -95,7 +95,7 @@
     zh: {
       seconds: (n) => `${n} 秒`, minutes: (n) => `${n} 分钟`, hoursMinutes: (hr, m) => `${hr} 小时 ${m} 分钟`,
       schedule: "定时任务",
-      hourly: "每小时", daily: (t) => `每天 ${t}`, weekly: (day, t) => `每${day} ${t}`, weekdays: (t) => `工作日 ${t}`, everyHours: (n) => `每 ${n} 小时`, once: "不重复",
+      hourly: "每小时", daily: (t) => `每天 ${t}`, weekly: (day, t) => `每${day} ${t}`, weekdays: (t) => `工作日 ${t}`, everyHours: (n) => `每 ${n} 小时`, everyMinutes: (n) => `每 ${n} 分钟`, everyMinute: "每分钟", dayList: (days) => days.join("、"), once: "不重复",
       dayNames: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
       step: { todo: "下次运行", now: "正在运行", done: "已完成", failed: "失败", stopped: "已停止" },
       ran: (t) => `已运行 ${t}`,
@@ -113,7 +113,7 @@
     en: {
       seconds: (n) => `${n} sec`, minutes: (n) => `${n} min`, hoursMinutes: (hr, m) => `${hr} hr ${m} min`,
       schedule: "Scheduled tasks",
-      hourly: "Hourly", daily: (t) => `Daily at ${t}`, weekly: (day, t) => `Every ${day} at ${t}`, weekdays: (t) => `Weekdays at ${t}`, everyHours: (n) => `Every ${n} hours`, once: "Once",
+      hourly: "Hourly", daily: (t) => `Daily at ${t}`, weekly: (day, t) => `Every ${day} at ${t}`, weekdays: (t) => `Weekdays at ${t}`, everyHours: (n) => `Every ${n} hours`, everyMinutes: (n) => `Every ${n} minutes`, everyMinute: "Every minute", dayList: (days) => new Intl.ListFormat("en-US").format(days), once: "Once",
       dayNames: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
       step: { todo: "Next run", now: "Running now", done: "Done", failed: "Failed", stopped: "Stopped" },
       ran: (t) => `Running for ${t}`,
@@ -304,11 +304,18 @@
       const at = () => `${two(Number(hour))}:${two(Number(minute))}`;
       const minuteOk = /^\d+$/.test(minute ?? "") && Number(minute) < 60;
       const hourOk = /^\d+$/.test(hour ?? "") && Number(hour) < 24;
+      // A step is even only where it divides the hour or the day: any other is left as stored.
+      const step = (field, of) => { const n = Number(/^\*\/(\d+)$/.exec(field ?? "")?.[1]); return n > 0 && n < of && of % n === 0 ? n : undefined; };
+      if (parts.length === 5 && dom === "*" && month === "*" && dow === "*") {
+        const minutes = minute === "*" ? 1 : step(minute, 60), hours = step(hour, 24);
+        if (hour === "*" && minutes !== undefined) return minutes === 1 ? w().everyMinute : w().everyMinutes(minutes);
+        if (minuteOk && hours !== undefined) return hours === 1 ? w().hourly : w().everyHours(hours);
+      }
       if (parts.length === 5 && minuteOk && hour === "*" && dom === "*" && month === "*" && dow === "*") return w().hourly;
       if (parts.length === 5 && minuteOk && hourOk && dom === "*" && month === "*") {
         if (dow === "*") return w().daily(at());
         if (dow === "1-5") return w().weekdays(at());
-        if (/^[0-7]$/.test(dow ?? "")) return w().weekly(w().dayNames[Number(dow) % 7], at());
+        if (/^[0-7](,[0-7])*$/.test(dow ?? "")) return w().weekly(w().dayList(dow.split(",").map((day) => w().dayNames[Number(day) % 7])), at());
       }
       return h("code", { dir: "ltr" }, expr);
     }
