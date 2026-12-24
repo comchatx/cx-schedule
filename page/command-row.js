@@ -141,7 +141,7 @@
   `;
   /**
    * The rows as a part a page places (`comchatx.parts`): `<cx-schedule-commands runner="<helper>">` draws that helper's commands, read from
-   * this package's tab, and every command where it names none; `fit="card"` leaves the helper's face off, on a card that is the helper's.
+   * this package's tab, and every command where it names none; `fit="card"`, on the helper's own card, leaves its face off and draws what still runs.
    * Its keys go through its page's board and call the commands that page's package declares. A page that reads the tab itself hands the part
    * its own rows, `part.from(commands, all)`, at each draw, and the part then reads nothing. Drawn once, however often it is put back.
    */
@@ -160,7 +160,7 @@
         this.dataset.drawn = "";
         this.#styled();
         const runner = this.getAttribute("runner") ?? undefined, faced = this.getAttribute("fit") !== "card";
-        this.#list.replaceChildren(...commands.sorted(all.filter((one) => one.type === "command" && (runner === undefined || one.runner === runner))).map((one) => commands.row(one, faced)));
+        this.#list.replaceChildren(...commands.sorted(all.filter((one) => one.type === "command" && (runner === undefined || one.runner === runner) && (faced || one.status === "running"))).map((one) => commands.row(one, faced)));
       }
       connectedCallback() {
         if (this.dataset.drawn !== undefined) return;
@@ -174,7 +174,7 @@
         const say = (words) => { clearTimeout(saying); said.textContent = ""; if (words !== "") saying = setTimeout(() => { said.textContent = words; }, 50); };
         const commands = window.cxCommandRows(() => host);
         const host = window.cxTaskRows({ where: this.#list, tab: this.getAttribute("tab") ?? TAB, say, files: commands.ours,
-          card: (file, _raw, facts) => commands.read(file, facts), draw: (all, known) => { if (known) this.from(commands, all); }, heard: commands.heard });
+          card: (file, _raw, facts) => commands.read(file, facts), draw: (all, known) => { if (known) this.from(commands, all); }, heard: commands.heard, none: () => this.none?.() });
         host.start();
       }
     });

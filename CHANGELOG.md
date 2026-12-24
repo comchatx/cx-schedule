@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0
+
+- A task whose helper is paused shows no next run and no ▶, on 后台任务 and on the helper's card; the switch stays as it is. It needs cx-subagents 0.23.0.
+- `<cx-schedule-commands fit="card">` draws the commands that still run: one that has ended is on 后台任务 alone.
+- A part whose last row left hands the keyboard to the control its page names, by the element's `none`.
+
 ## 0.14.1
 
 - A task's row says more schedules in words: 每 3 分钟 / Every 3 minutes, 每分钟 / Every minute, 每 2 小时 / Every 2 hours, and chosen weekdays, 每周一、三 08:30 / Every Monday and Wednesday at 08:30. A step that does not divide the hour or the day, and any other schedule, stays as stored. A line too long for a narrow card wraps.
