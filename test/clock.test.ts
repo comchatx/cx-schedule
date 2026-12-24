@@ -55,7 +55,7 @@ it("loaded again after forty minutes, an hourly cron task keeps its time of the 
 it("the skill says what an interval does at each load, what cron can write, and how a standing interval is moved", () => {
   const skill = readFileSync(new URL("../skills/cx-schedule/SKILL.md", import.meta.url), "utf8");
   for (const words of [
-    "An `interval` counts from the moment the scheduler loads it, and the scheduler loads every task again at each open of the box, each update of a plugin and each reload: each time, the interval begins anew.",
+    "An `interval` counts from the moment the scheduler loads it, and the scheduler loads every task again at each start of cx's computer, each update of a plugin and each reload: each time, the interval begins anew.",
     "A `cron` time is the clock's and keeps through every load.",
     "every hour at one minute, `17 * * * *`; every N minutes where N divides 60, `*/15 * * * *`; every N hours where N divides 24, `17 */2 * * *`.",
     "Cron cannot write a step that does not divide the hour or the day, such as every 90 minutes or every 7 hours",

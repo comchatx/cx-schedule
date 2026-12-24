@@ -30,11 +30,11 @@ it("is @comchatx/cx-schedule, and its skill says how it installs, that it needs 
   expect([manifest()["name"], manifest()["repository"]["url"]]).toEqual(["@comchatx/cx-schedule", "git+https://github.com/comchatx/cx-schedule.git"]);
   const { loader } = await loadPackage(ROOT);
   const [skill] = loader.getSkills().skills;
-  expect(skill!.description).toContain("`pi install -l npm:@comchatx/cx-schedule` run in /tenant (without -l it is gone at the box's next start)");
+  expect(skill!.description).toContain("`pi install -l npm:@comchatx/cx-schedule` run in /tenant (without -l it is gone at cx's computer's next start)");
   expect(skill!.description).toContain("cx-schedule needs `@amaster.ai/pi-task-scheduler`: where no `scheduler_*` tool is there, the scheduler is not installed, and the seller installs it in Plugins");
   const body = readFileSync(join(ROOT, "skills", "cx-schedule", "SKILL.md"), "utf8");
   // What the signed README says of a time that falls while the computer is off.
-  expect(body).toContain("A task whose time falls while the box sleeps does not run, and does not wake the box");
+  expect(body).toContain("A task whose time falls while cx's computer sleeps does not run, and does not wake it");
   expect(body).toContain("`/tenant/.pi/pi-scheduler/`");
   // What the scheduler (0.1.45, `markScheduleError`) does with a once-task whose time passed while the box slept.
   expect(body).toContain("a `once` task whose time passed is turned off and marked `error`, \"is in the past\".");
