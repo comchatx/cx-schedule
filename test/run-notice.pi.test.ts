@@ -118,34 +118,39 @@ const helpersBefore = (got: Record<string, unknown>[]) => (pi: ExtensionAPI): vo
   pi.events.on("cx-subagents:run:v1", (data) => { const request = data as Record<string, unknown>; request["taken"] = true; got.push({ ...request }); });
 };
 
-it("a run whose prompt names a helper goes to cx, whole, where the only package that runs helpers listens to the name said before or knows another version", async () => {
+/** The named task run once, with nobody to take it: cx is given nothing and takes no turn, and the task is still on for its next time. */
+async function untaken(pi: Awaited<ReturnType<typeof box>>): Promise<string> {
+  const id = await withNamedTask(pi);
+  const before = assistants(pi);
+  await pi.session.prompt(`/cron run ${id}`);
+  await recorded(pi);
+  await new Promise((done) => setTimeout(done, 300));
+  expect(assistants(pi)).toBe(before);
+  expect((pi.session.messages as readonly Said[]).filter((one) => one.role === "custom")).toEqual([]);
+  expect(users(pi.session)).toEqual(["guard B0EXAMPLE1's Buy Box every hour"]);
+  const file = readdirSync(pi.data).find((one) => /^tasks-[0-9a-f]{64}\.json$/.test(one))!;
+  expect((JSON.parse(readFileSync(join(pi.data, file), "utf8")) as unknown[])[0]).toMatchObject({ id, enabled: true, nextRunAt: expect.any(String) });
+  return id;
+}
+
+it("a run whose prompt names a helper does not run, and cx is not woken, where the only package that runs helpers listens to the name said before or knows another version", async () => {
   const got: Record<string, unknown>[] = [];
   const later: Record<string, unknown>[] = [];
   const pi = await box([runNotice, helpersBefore(got), (one: ExtensionAPI) => { one.events.on(DUE, (data) => { const due = data as Record<string, unknown>; later.push({ ...due }); if (due["version"] === 2) due["taken"] = { by: "later" }; }); }]);
   try {
-    const id = await withNamedTask(pi);
-    pi.faux.setResponses([fauxAssistantMessage([fauxText("B0EXAMPLE1 holds the Buy Box.")])]);
-    await pi.session.prompt(`/cron run ${id}`);
-    await answered(pi, "B0EXAMPLE1 holds the Buy Box.");
-    await recorded(pi);
+    const id = await untaken(pi);
     expect(got).toEqual([]);
     expect(later.map((one) => [one["version"], one["key"], one["taken"]])).toEqual([[1, id, undefined]]);
-    expect((pi.session.messages as readonly Said[]).filter((one) => one.role === "custom").map((one) => [one.customType, one.content])).toEqual([[RUN_TYPE, NAMED]]);
   } finally {
     await pi.close();
   }
 }, 30_000);
 
-it("with no package that runs helpers, a run whose prompt names a helper goes to cx as any run, whole", async () => {
+it("with no package that runs helpers, a run whose prompt names a helper does not run, and cx is not woken", async () => {
   const pi = await box([runNotice]);
   try {
-    const id = await withNamedTask(pi);
-    pi.faux.setResponses([fauxAssistantMessage([fauxText("B0EXAMPLE1 holds the Buy Box.")])]);
-    await pi.session.prompt(`/cron run ${id}`);
-    await answered(pi, "B0EXAMPLE1 holds the Buy Box.");
-    await recorded(pi);
-    expect((pi.session.messages as readonly Said[]).filter((one) => one.role === "custom").map((one) => [one.customType, one.content])).toEqual([[RUN_TYPE, NAMED]]);
-    expect(SKILL).toContain("Where none is installed, each run goes to cx as any run, its first line included.");
+    await untaken(pi);
+    expect(SKILL).toContain("Where none is installed and on, such a run does not take place and cx is not woken for it; the task stays, and a `once` is spent.");
   } finally {
     await pi.close();
   }

@@ -25,7 +25,7 @@ description: "Scheduled tasks in cx's computer (cx 的电脑), in the cloud and 
 
 - A task whose prompt's first line is `helper: <name>`, the name in letters, digits, `.`, `_` and `-` and the word `helper` in lower case, names a helper; the rest of the prompt is its task.
 - Where an installed plugin runs helpers, each run of such a task goes to that helper as its job, the task's name the job's title, and cx takes no turn to start it.
-- Where none is installed, each run goes to cx as any run, its first line included.
+- Where none is installed and on, such a run does not take place and cx is not woken for it; the task stays, and a `once` is spent.
 - A helper cannot switch a task off, its own included; cx can.
 - The task's row on 定时任务 draws the helper's runs as that plugin says them: at work, then done, stopped, paused or failed. The scheduler's own record of each hand-over is not drawn.
 - A run the helper could not start, as where no helper of that name is installed, is drawn failed; the task stays on and runs again at its next time.

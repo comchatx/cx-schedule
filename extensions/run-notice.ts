@@ -11,7 +11,7 @@ export const RUN_TYPE = "cx-schedule.run";
 /**
  * This package's word that a task whose prompt names a helper on its first line is due, `{ version: 1, key, prompt, name? }`, on the
  * session's bus: the key the task's id, the prompt whole, and the name the task's own. The bus calls each listener before `emit` returns,
- * so a package that runs the task sets `taken` on it; untaken, the run goes to cx as any run.
+ * so a package that runs the task sets `taken` on it; untaken, nobody runs it.
  */
 export const DUE = "cx-schedule:due:v1";
 export type Due = { readonly version: 1; readonly key: string; readonly prompt: string; readonly name?: string; taken?: unknown };
@@ -40,7 +40,7 @@ function runsOf(dataDir: string, conversation: string, words: string): readonly 
  * A scheduled run goes to cx as the package's notice, under its heading, not as a message the seller wrote: the scheduler's prompt is
  * taken at pi's `input` and sent again by `sendMessage`, which starts a turn as the scheduler's would, after any turn under way. A run
  * whose prompt names a helper on its first line is said due on `DUE`, and a package that takes it runs it with no turn of cx's; where none
- * takes it, it goes to cx as any run.
+ * takes it, as with the plugin that runs helpers switched off, it does not run: cx, given the words, would do the helper's work itself.
  */
 export function runNotice(pi: ExtensionAPI): void {
   if (process.env[CHILD] === "1") return;
@@ -95,9 +95,8 @@ export function runNotice(pi: ExtensionAPI): void {
     if (namedHelper(event.text) !== undefined) {
       // The task's id is its key: a task already waiting for its helper is not added again.
       const name = typeof run.name === "string" && run.name.trim() !== "" ? run.name.trim() : undefined;
-      const due: Due = { version: 1, key: String(run.id), prompt: event.text, ...(name === undefined ? {} : { name }) };
-      pi.events.emit(DUE, due);
-      if (due.taken !== undefined && due.taken !== null && due.taken !== false) return { action: "handled" };
+      pi.events.emit(DUE, { version: 1, key: String(run.id), prompt: event.text, ...(name === undefined ? {} : { name }) } satisfies Due);
+      return { action: "handled" };
     }
     const key = String(run.id);
     // A run of a task whose run before is still waiting for cx or being answered is passed over, as a time missed while the computer is off.

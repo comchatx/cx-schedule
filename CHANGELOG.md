@@ -3,6 +3,7 @@
 ## Next
 
 - The answers of the `scheduler_*` tools give a task's next run in the seller's time zone, with its offset. They gave it in UTC.
+- A task that names a helper does not run where no plugin that runs helpers is on. Its words went to cx, which could do the helper's work itself.
 
 ## 0.15.1
 
