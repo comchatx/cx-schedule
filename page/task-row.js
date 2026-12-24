@@ -292,8 +292,10 @@
     function everyWords(schedule) {
       const expr = String(schedule?.expr ?? "").trim();
       if (schedule?.type === "interval") {
-        const hours = /^(\d+)h$/.exec(expr);
-        if (hours !== null && Number(hours[1]) > 0) return Number(hours[1]) === 1 ? w().hourly : w().everyHours(Number(hours[1]));
+        // The scheduler's own units; whole hours or minutes have words, seconds that make neither have none.
+        const [, n, unit] = /^(\d+)([smhd])$/.exec(expr) ?? [], minutes = (Number(n) * { s: 1, m: 60, h: 3600, d: 86400 }[unit]) / 60;
+        if (minutes > 0 && minutes % 60 === 0) return minutes === 60 ? w().hourly : w().everyHours(minutes / 60);
+        if (minutes > 0 && Number.isInteger(minutes)) return minutes === 1 ? w().everyMinute : w().everyMinutes(minutes);
         return undefined;
       }
       if (schedule?.type === "once") return w().once;

@@ -119,6 +119,18 @@ it("says a common cron as a person would, in both languages; a step the clock do
   }
 });
 
+it("says an interval in the row's own words, in both languages: whole minutes and hours; seconds that make neither are left out", async () => {
+  const said = [
+    ["1m", "每分钟", "Every minute"], ["5m", "每 5 分钟", "Every 5 minutes"], ["90m", "每 90 分钟", "Every 90 minutes"], ["120s", "每 2 分钟", "Every 2 minutes"],
+    ["1h", "每小时", "Hourly"], ["60m", "每小时", "Hourly"], ["6h", "每 6 小时", "Every 6 hours"], ["1d", "每 24 小时", "Every 24 hours"], ["45s", undefined, undefined], ["90s", undefined, undefined],
+  ] as const;
+  for (const [locale, at] of [["zh", 1], ["en", 2]] as const) {
+    const p = page(said.map(([expr], n) => card(`t${n}`, { schedule: { type: "interval", expr } })), locale);
+    await settle();
+    expect(said.map((_, n) => p.row(`t${n}`).querySelector(".tk-every")?.textContent)).toEqual(said.map((one) => one[at]));
+  }
+});
+
 it("draws who runs each task before its name: cx's figure, a helper's in its face's two colours, none where no report named the helper", async () => {
   const p = page([
     card("mine", { name: "价格检查" }),
