@@ -3,6 +3,7 @@
 ## Next
 
 - The answers of the `scheduler_*` tools give a task's next run in the seller's time zone, with its offset. They gave it in UTC.
+- A task's row leaves out a time that no words say, such as `0 0-7,20-23 23,24 12 *`; its next run says when. It showed the expression.
 
 ## 0.15.1
 
