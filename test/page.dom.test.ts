@@ -95,25 +95,39 @@ it("draws each row of the sheet's table: the name, how often in the short forms,
     ["广告", "waiting", ["每天 09:00", "明天 09:00"], ["todo"], true, "true", false],
     ["周报", "waiting", ["不重复", "12月5日 周六 09:00"], ["todo"], true, "true", false],
     ["对账", "waiting", ["每周一 09:00", "12月7日 周一 09:00"], ["todo"], true, "true", false],
-    // Off: no next run, no ▶; the switch says it. Any other schedule as it is stored, in the face for code.
-    ["月报", "off", ["0 8 1 * *"], [], false, "false", false],
+    // Off: no next run, no ▶; the switch says it. A schedule no words say is left out.
+    ["月报", "off", [], [], false, "false", false],
   ]);
-  expect(p.row("monthly").querySelector(".tk-every > code")?.textContent).toBe("0 8 1 * *");
+  expect(p.row("monthly").textContent).not.toContain("0 8 1");
+  expect(p.row("monthly").querySelector(".tk-facts")!.childNodes).toHaveLength(0);
 });
 
-it("says a common cron as a person would, in both languages; a step the clock does not keep even, and any other, as stored", async () => {
+it("says a common cron as a person would, in both languages; a step the clock does not keep even, and any other, is left out, the next run staying", async () => {
   const said = [
     ["*/3 * * * *", "每 3 分钟", "Every 3 minutes"], ["* * * * *", "每分钟", "Every minute"], ["*/1 * * * *", "每分钟", "Every minute"],
     ["17 */2 * * *", "每 2 小时", "Every 2 hours"], ["17 */1 * * *", "每小时", "Hourly"],
     ["30 8 * * 1,3,5", "每周一、三、五 08:30", "Every Monday, Wednesday and Friday at 08:30"], ["0 9 * * 6,0", "每周六、日 09:00", "Every Saturday and Sunday at 09:00"],
-    ["*/7 * * * *", "*/7 * * * *", "*/7 * * * *"], ["0 */5 * * *", "0 */5 * * *", "0 */5 * * *"], ["*/60 * * * *", "*/60 * * * *", "*/60 * * * *"],
-    ["*/3 9 * * *", "*/3 9 * * *", "*/3 9 * * *"], ["*/3 */2 * * *", "*/3 */2 * * *", "*/3 */2 * * *"], ["*/3 * 1 * *", "*/3 * 1 * *", "*/3 * 1 * *"],
+    ["*/7 * * * *", undefined, undefined], ["0 */5 * * *", undefined, undefined], ["*/60 * * * *", undefined, undefined],
+    ["*/3 9 * * *", undefined, undefined], ["*/3 */2 * * *", undefined, undefined], ["*/3 * 1 * *", undefined, undefined], ["0 0-7,20-23 23,24 12 *", undefined, undefined],
   ] as const;
   for (const [locale, at] of [["zh", 1], ["en", 2]] as const) {
     const p = page(said.map(([expr], n) => card(`t${n}`, { schedule: { type: "cron", expr } })), locale);
     await settle();
     expect(said.map((_, n) => p.row(`t${n}`).querySelector(".tk-every")?.textContent)).toEqual(said.map((one) => one[at]));
-    expect(said.map((_, n) => p.row(`t${n}`).querySelector(".tk-every > code") !== null)).toEqual(said.map((one) => one[at] === one[0]));
+    // Nothing of the expression is said, and the next run stands in every row.
+    expect(said.map((_, n) => p.row(`t${n}`).querySelectorAll("code").length + p.row(`t${n}`).querySelectorAll(".tk-fact.tk-end").length)).toEqual(said.map(() => 1));
+  }
+});
+
+it("says an interval in the row's own words, in both languages: whole minutes and hours; seconds that make neither are left out", async () => {
+  const said = [
+    ["1m", "每分钟", "Every minute"], ["5m", "每 5 分钟", "Every 5 minutes"], ["90m", "每 90 分钟", "Every 90 minutes"], ["120s", "每 2 分钟", "Every 2 minutes"],
+    ["1h", "每小时", "Hourly"], ["60m", "每小时", "Hourly"], ["6h", "每 6 小时", "Every 6 hours"], ["1d", "每 24 小时", "Every 24 hours"], ["45s", undefined, undefined], ["90s", undefined, undefined],
+  ] as const;
+  for (const [locale, at] of [["zh", 1], ["en", 2]] as const) {
+    const p = page(said.map(([expr], n) => card(`t${n}`, { schedule: { type: "interval", expr } })), locale);
+    await settle();
+    expect(said.map((_, n) => p.row(`t${n}`).querySelector(".tk-every")?.textContent)).toEqual(said.map((one) => one[at]));
   }
 });
 
@@ -215,7 +229,7 @@ it("the reviewer's projection: a handoff skipped at 13:57 and the helper's end a
   const tab = scratch();
   writeFileSync(join(tab, before.file), cardText(before));
   // A fresh session: no present run heard; the ended runs read back from the card.
-  const fresh = cardOf(stored, { runs: readHelped(tab).get("guard1")! })!;
+  const fresh = cardOf(stored, { runs: readHelped(tab).get("guard1")!.runs })!;
   const plain = cardOf({ ...stored, id: "plain1", name: "Plain", prompt: "Check B0A." })!;
   const p = page([fresh, plain]);
   await settle();
@@ -234,6 +248,21 @@ it("the reviewer's projection: a handoff skipped at 13:57 and the helper's end a
   expect(collapsed("plain1")).toContain(hm(recorded));
   expect(expanded("plain1")).toHaveLength(1);
   expect(expanded("plain1")[0]).toContain(hm(skipped));
+});
+
+it("a missed run has the mark of a stopped one and its time, and its own word for a screen reader and in the list of runs; the next run takes its place", async () => {
+  const missed = { status: "stopped" as const, at: at(3, 9), missed: true as const }, ended = { status: "stopped" as const, at: at(3, 9) }, done = { status: "success" as const, at: at(3, 10) };
+  const files = [card("mine", { last: missed, runs: [missed] }), card("guard", { runner: "buy-box", runs: [missed] }), card("once", { enabled: false, last: missed, runs: [missed] }), card("cut", { last: ended, runs: [ended] }), card("later", { last: done, runs: [missed, done] })];
+  for (const [locale, word, cut] of [["zh", "没有运行", "已停止"], ["en", "Missed", "Stopped"]] as const) {
+    const p = page(files, locale);
+    await settle();
+    const facts = (id: string) => [...p.row(id).querySelectorAll('.tk-fact[data-step="stopped"]')].map((one) => one.querySelector(".unseen")!.textContent!.replace(/[（）() ]/g, ""));
+    expect(["mine", "guard", "once", "cut", "later"].map(facts)).toEqual([[word], [word], [word], [cut], []]);
+    for (const id of ["mine", "cut", "later"]) (p.row(id).querySelector('[data-act="runs"]') as unknown as { click(): void }).click();
+    await settle();
+    const lines = (id: string) => [...p.row(id).querySelectorAll(".tk-runs > li")].map((one) => [one.querySelector(".tk-mark")!.getAttribute("data-step"), one.textContent!.includes(word)]);
+    expect(["mine", "cut", "later"].map(lines)).toEqual([[["stopped", true]], [["stopped", false]], [["done", false], ["stopped", true]]]);
+  }
 });
 
 it("a named task's runs are drawn as the card holds them, its helper's: one an older package's card has waiting as at work, ended runs done, failed, 已停止 or 已暂停, its last result the last run's and never a pause's", async () => {

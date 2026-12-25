@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { boardCards, cardOf, cardText, helperFacts, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, readCard, helperRun, endedRun, readHelped, type Run, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
+import { boardCards, cardOf, cardText, helperFacts, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, readCard, helperRun, endedRun, missedAt, readHelped, type Run, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
 import { scratch } from "./pi.js";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -138,7 +138,7 @@ it("reads back the ended runs of each task's card in a tab, a named task's and a
   writeFileSync(join(tab, "schedule-a1.md"), '---\nkind: "task"\nrunner: "buy-box"\nruns: [{"status":"success","at":"2026-12-11T09:00:00.000Z"},{"status":"running","at":"2026-12-11T09:02:00.000Z"}]\n---\n');
   writeFileSync(join(tab, "schedule-b2.md"), '---\nkind: "task"\nrunner: "cx"\nruns: [{"status":"success","at":"2026-12-11T09:00:00.000Z"}]\n---\n');
   writeFileSync(join(tab, "notes.md"), "a seller's file");
-  expect([...readHelped(tab)].sort()).toEqual([["a1", [{ status: "success", at: "2026-12-11T09:00:00.000Z" }]], ["b2", [{ status: "success", at: "2026-12-11T09:00:00.000Z" }]]]);
+  expect([...readHelped(tab)].sort()).toEqual([["a1", { runs: [{ status: "success", at: "2026-12-11T09:00:00.000Z" }] }], ["b2", { runs: [{ status: "success", at: "2026-12-11T09:00:00.000Z" }] }]]);
   expect([...readHelped(join(tab, "nowhere"))]).toEqual([]);
 });
 
@@ -257,6 +257,45 @@ it("at session start replaces the tab's cards by this conversation's, follows th
   }
 });
 
+it("a time that passed with no run is known by the card's next run and the runs since; a run begun then, whatever became of it, is not a missed one", () => {
+  const next = "2026-12-04T08:30:00.000Z", now = Date.parse("2026-12-04T11:13:00.000Z"), entry = (status: string, createdAt: string, message = "") => ({ runHistory: [{ id: "h", status, createdAt, message }] });
+  const missed = (more: Record<string, unknown> = {}, runs: Run[] = [], due: string | undefined = next) => missedAt(task(more), { runs, ...(due === undefined ? {} : { next: due }) }, now);
+  // Missed, of each kind: the once-only task as the scheduler leaves it, too.
+  expect([missed(), missed({ type: "interval", schedule: "1h" }), missed(entry("success", "2026-12-03T08:30:00.010Z")), missed({ prompt: "helper: buy-box\nCheck." }),
+    missed({ type: "once", schedule: next, enabled: false, lastStatus: "error", ...entry("error", "2026-12-04T11:12:59.000Z", `Scheduled time ${next} is in the past`) })]).toEqual([next, next, next, next, next]);
+  // Not missed: still to come, no next run, one begun then that ended well or badly or was cut off, one on the card alone, a task switched off, a task gone.
+  expect([missed({}, [], "2026-12-04T11:14:00.000Z"), missedAt(task(), { runs: [] }, now), missed(entry("success", "2026-12-04T08:30:00.004Z")), missed(entry("success", "2026-12-04T08:29:59.998Z")),
+    missed(entry("error", "2026-12-04T08:30:00.004Z", "Process was interrupted while task was running")), missed({}, [{ status: "stopped", at: "2026-12-04T08:31:00.000Z" }]), missed({ enabled: false }), missedAt(undefined, { runs: [], next }, now)]).toEqual(Array(8).fill(undefined));
+});
+
+it("at session start a missed run is kept on the card as stopped, missed, at its time, once, and stays until a later run", async () => {
+  const next = "2026-12-04T08:30:00.000Z", before = { status: "success" as const, at: "2026-12-03T08:30:05.000Z" }, box = tree({ [A]: [task({ nextRunAt: "2099-12-07T08:30:00.000Z" })] });
+  mkdirSync(box.tab, { recursive: true });
+  writeFileSync(join(box.tab, CARD), cardText(cardOf(task({ nextRunAt: next }), { runs: [before] })!));
+  const missed = { status: "stopped", at: next, missed: true }, line = (key: string): unknown => JSON.parse(new RegExp(`^${key}: (.*)$`, "m").exec(box.cards()[CARD]!)![1]!);
+  // A second start, in a new process, finds the same card and adds nothing.
+  for (let n = 0; n < 2; n += 1) {
+    const ext = hooked(box);
+    try { ext.start(); expect([line("runs"), line("last"), line("next")]).toEqual([[before, missed], missed, "2099-12-07T08:30:00.000Z"]); } finally { ext.stop(); }
+  }
+  const after = cardOf(task(), { runs: [missed as Run, { status: "success", at: "2026-12-07T08:30:05.000Z" }] })!;
+  expect(after.last).toEqual({ status: "success", at: "2026-12-07T08:30:05.000Z" });
+});
+
+it("a run of cx's own that the card shows at work from before this process is kept as stopped, with its time; one begun since, and a helper's, are not", () => {
+  const box = tree({ [A]: [task()] }), old = "2026-12-04T08:30:00.000Z", since = new Date().toISOString();
+  mkdirSync(box.tab, { recursive: true });
+  const runs = (at: string, prompt: string): unknown => {
+    writeFileSync(join(box.tab, CARD), cardText(cardOf(task({ prompt, nextRunAt: "2099-12-07T08:30:00.000Z", runHistory: [{ id: "h", status: "success", createdAt: at }] }), { now: { state: "running", started: at }, runs: [] })!));
+    const ext = hooked(box);
+    try { ext.start(); return JSON.parse(/^runs: (.*)$/m.exec(box.cards()[CARD]!)![1]!) as unknown; } finally { ext.stop(); }
+  };
+  expect(runs(old, "Check.")).toEqual([{ status: "stopped", at: old }]);
+  expect(runs(since, "Check.")).toEqual([]);
+  box.put([task({ prompt: "helper: buy-box\nCheck." })]);
+  expect(runs(old, "helper: buy-box\nCheck.")).toEqual([]);
+});
+
 it("does nothing in a helper's process", () => {
   vi.stubEnv("PI_SUBAGENT_CHILD", "1");
   const on = vi.fn();
@@ -265,9 +304,9 @@ it("does nothing in a helper's process", () => {
 });
 
 it("a card that still holds a press from before is drawn again as the file stands: nothing is sent for it, across a stop and a start", async () => {
-  const box = tree({ [A]: [task()] });
+  const box = tree({ [A]: [task({ nextRunAt: "2099-12-07T08:30:00.000Z" })] });
   mkdirSync(box.tab, { recursive: true });
-  const raw = cardText(cardOf(task())!);
+  const raw = cardText(cardOf(task({ nextRunAt: "2099-12-07T08:30:00.000Z" }))!);
   writeFileSync(join(box.tab, CARD), raw.replace(/\n---\n$/, '\npress: "run"\n---\n'));
   const sent: string[] = [];
   const ext = hooked(box, sent);

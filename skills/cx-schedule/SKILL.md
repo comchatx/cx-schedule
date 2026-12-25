@@ -6,13 +6,13 @@ description: "Scheduled tasks in cx's computer (cx 的电脑), in the cloud and 
 ## When a task runs
 
 - A task runs only while cx's computer is awake: at work, for the time the seller set after its last work, or kept on by the seller's choice of Never, both at cx's computer › Switch off when idle (cx 的电脑 › 自动关机). A task waiting for its time is not work. Awake time is billed.
-- A task whose time falls while cx's computer sleeps does not run, and does not wake it. The run is not made up, and a `cron` or `interval` task does not say it missed one; a `once` task whose time passed is turned off and marked `error`, "is in the past".
+- A task whose time falls while cx's computer sleeps does not run, and does not wake it. The run is not made up; a `once` task whose time passed is turned off and marked `error`, "is in the past".
 - An enabled `interval` counts from the moment its scheduler loads it. Each person's session has its own scheduler, which loads that session's tasks when the session starts, also after cx's computer restarted, and at each update of a plugin and each reload: each time, the interval begins anew. So an interval longer than cx's computer stays awake between two loads never runs: `1h` on one awake fifty minutes at a time does not. A `cron` time is the clock's and keeps through every load.
 - A task to run every so often is `cron` where cron can write it: every hour at one minute, `17 * * * *`; every N minutes where N divides 60, `*/15 * * * *`; every N hours where N divides 24, `17 */2 * * *`. Cron cannot write a step that does not divide the hour or the day, such as every 90 minutes or every 7 hours: that is an `interval`.
 - A task that stands as an `interval` is moved to the clock by `scheduler_update` with its `taskId`, `type: "cron"` and the `schedule`: the same task, its name, prompt and runs kept. Nothing moves by itself.
 - A `cron` or `interval` task has no end of its own: it runs until it is switched off or deleted, and a `cron` with a day and a month comes round again the next year.
 - A task that runs more often than cx's computer's idle threshold keeps it awake, and that time is billed.
-- A `cron` schedule, and a `once` date and time written with no zone, is read in the seller's time zone, which cx's computer keeps; `date '+%F %T %Z %z'` prints it. `nextRunAt` gives the same moment in UTC.
+- A `cron` schedule, and a `once` date and time written with no zone, is read in the seller's time zone, which cx's computer keeps; `date '+%F %T %Z %z'` prints it. The scheduler's answers give `nextRunAt` in that zone.
 
 ## Where a task lands
 

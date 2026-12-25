@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.0
+
+- A task whose time passed while cx's computer was off shows ⊖ and that time where its last run stands, until its next run; its runs list the time with 没有运行 / Missed. A `once` task that missed its time showed nothing, or 失败 / Failed. The run is still not made up.
+- A run of cx's own that was cut off as cx's computer went off is kept in the task's runs as 已停止 / Stopped, with its time. It was left out.
+- The answers of the `scheduler_*` tools give a task's next run in the seller's time zone, with its offset. They gave it in UTC.
+- A task's row leaves out a time that no words say, such as `0 0-7,20-23 23,24 12 *`; its next run says when. It showed the expression. An interval of whole minutes, or of days, is said in words too: 每 90 分钟 / Every 90 minutes.
+- With cx's computer off, the rows of tasks and commands no longer ask for their tab every three seconds: they read it again once the board says that files changed, which it does when the computer comes on. All the rows' parts on a page now share one reading; each asked for itself.
+
 ## 0.15.1
 
 - When cx makes a scheduled task of any kind, the answer it gets says that the task runs only while cx's computer is on, that a run missed is not made up, and when the computer switches itself off; for an `interval`, also that its count begins anew whenever its scheduler loads it. The list of tasks says it too, once.
