@@ -565,6 +565,30 @@
   };
 
   /**
+   * The parts of a page that ask for the same tab at the same moment share one list and one read of each card. `retry` is the page's one
+   * timer after a read that failed. With cx's computer off nothing is asked by the clock: the board says that files changed when it comes on.
+   * Where that word comes before the computer is seen to be on, the parts ask once more (`told`).
+   */
+  const asking = new Map(), owed = new Set();
+  let timer = null, told = false;
+  const shared = (board, tab) => {
+    let one = asking.get(tab);
+    if (one === undefined) {
+      const files = new Map(), named = (file) => (tab === undefined ? file : { tab, file });
+      const read = (file) => { if (!files.has(file)) files.set(file, inTurn(() => board.read(named(file)))); return files.get(file); };
+      one = { read, listed: Promise.resolve().then(() => { asking.delete(tab); return tab === undefined ? board.list() : board.list({ tab }); }) };
+      asking.set(tab, one);
+    }
+    return one;
+  };
+  const retry = (read, error) => {
+    if (timer === null && error?.message === "box_not_running" && !told) return;
+    told = false;
+    owed.add(read);
+    timer ??= setTimeout(() => { timer = null; const reads = [...owed]; owed.clear(); for (const again of reads) again(); }, AGAIN_MS);
+  };
+
+  /**
    * The rows' host: it reads the tab's task cards, holds each row's state, presses a key through the board and draws the rows into
    * `where`. `window.cxTaskRows({ where, runner?, tab?, … })` answers `{ rows, start, read, draw, … }`; `start()` draws and reads.
    *
@@ -579,8 +603,6 @@
     const zh = () => !/^en\b/i.test(root.dataset.locale || board?.context?.locale || root.lang);
     const { where, runner, tab } = given;
     const say = given.say ?? (() => {});
-    const list = () => (tab === undefined ? board.list() : board.list({ tab }));
-    const readOne = (file) => inTurn(() => (tab === undefined ? board.read(file) : board.read({ tab, file })));
     const isOurs = given.files ?? ((file) => file.startsWith("schedule-"));
 
     const cards = new Map();
@@ -689,16 +711,14 @@
     /**
      * One read at a time. A read asked while one is under way is the one read after it, shared by every caller and every word from the
      * board meanwhile, so each change told is read once more and no more. `reads` counts the reads begun; `current` is the read under way.
-     * A read that fails arms one timer if none is armed; a whole read disarms it. Every ask (the opening, an answer, the board's word that
+     * A read that fails is owed (`retry`); a whole read owes nothing. Every ask (the opening, an answer, the board's word that
      * the files changed) starts a read or waits on the next, so only a failed read leaves the rows short.
      */
     let reads = 0;
     let current = null;
     let next = null;
-    let again = null;
     let away = false;
     let shown = false;
-    const arm = () => { again ??= setTimeout(() => { again = null; read(); }, AGAIN_MS); };
     function read() {
       // A part taken off its page reads no more; put back, its next tick reads.
       shown ||= where.isConnected;
@@ -726,16 +746,17 @@
       };
       let listed;
       // A list not read keeps every row as drawn, each press out still over its card, until a read finds the tab.
-      try { listed = await list(); } catch { arm(); return; }
+      const from = shared(board, tab);
+      try { listed = await from.listed; } catch (error) { retry(read, error); return; }
       const ours = listed.filter((one) => isOurs(one.file) && one.file.endsWith(".md"));
       for (const file of gone) if (!ours.some((one) => one.file === file)) gone.delete(file);
       const pressed = new Set(settles());
       const now = new Map();
       // A card not read is left out of this read, or kept as last read, so the rest are drawn; the read is not whole.
-      let missed = false;
+      let missed;
       await Promise.all(ours.map(async (one) => {
         let raw;
-        try { raw = await readOne(one.file); } catch { raw = undefined; missed = true; }
+        try { raw = await from.read(one.file); } catch (error) { raw = undefined; missed = error; }
         // A card not read keeps its last read, except a pressed row's: that is the card before the press.
         const card = raw === undefined ? (pressed.has(one.file) ? undefined : cards.get(one.file))
           : given.card === undefined ? rows.readTask(one.file, raw) : given.card(one.file, raw, rows.factsOf(raw));
@@ -754,12 +775,12 @@
       given.heard?.();
       settle(settles());
       known = true;
-      if (missed) arm(); else { clearTimeout(again); again = null; }
+      if (missed !== undefined) retry(read, missed); else { owed.delete(read); told = false; }
       draw();
       for (const [file, at] of failedAt) if (at.stamp === undefined && failed.get(file)) at.stamp = stamps.get(file);
     }
     function start() {
-      board.on("files", read);
+      board.on("files", () => { told = true; read(); });
       board.on("context", () => { given.told?.(); draw(); });
       draw();
       read();

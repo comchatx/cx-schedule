@@ -50,7 +50,8 @@ function host(files: Card[], attrs: Record<string, string>, answer: () => Promis
   const names = () => [...where.querySelectorAll(".tk-row .tk-name")].map((one) => one.textContent);
   const press = (selector: string) => { const one = where.querySelector(selector) as unknown as Press | null; if (one === null) throw new Error(`no ${selector}`); one.focus(); one.click(); };
   const hear = async (name: string) => { for (const one of heard.get(name) ?? []) one(); await settle(); };
-  return { window, document: window.document, board: cxBoard, where, store, asked, called, ticks, later, names, press, hear };
+  const heardAll = (name: string) => heard.get(name) ?? [];
+  return { window, document: window.document, board: cxBoard, where, store, asked, called, ticks, later, names, press, hear, heardAll };
 }
 
 it("draws the tasks of the helper the element names, read from cx-schedule's tab by name, the page's own words left as they were", async () => {
@@ -186,6 +187,48 @@ it("reads for all the parts of a page in one queue, eight asks out at once", asy
   for (let n = 0; n < 4; n++) p.document.getElementById("stores")!.append(p.document.createElement("cx-schedule-tasks"));
   await vi.waitFor(() => expect(p.document.querySelectorAll(".tk-row")).toHaveLength(5 * 41), { timeout: 5_000 });
   expect(most).toBe(8);
+});
+
+it("the parts of six helpers share each reading, ask at most twice with the computer off, and read by themselves once it is on", async () => {
+  const names = ["a", "b", "c", "d", "e", "f"];
+  let why: string | undefined = "box_not_running";
+  const p = host(names.map((name) => card(`t-${name}`, { runner: name })), { runner: "a" }, undefined, undefined, undefined, async () => { if (why !== undefined) throw new Error(why); });
+  for (const name of names) for (const tag of ["cx-schedule-tasks", "cx-schedule-commands"]) {
+    if (name === "a" && tag === "cx-schedule-tasks") continue;
+    const part = p.document.createElement(tag);
+    part.setAttribute("runner", name);
+    p.document.getElementById("stores")!.append(part);
+  }
+  /** A minute by the clock: each timer the parts set, as often as they set one again. */
+  const minute = async (): Promise<number> => {
+    const before = p.asked.length;
+    await settle();
+    for (let n = 0; n < 20; n++) { for (const again of p.later.splice(0)) again(); for (const tick of p.ticks) tick(); await settle(); }
+    return p.asked.length - before;
+  };
+  await settle();
+  expect(p.asked).toEqual(["list background-tasks"]);
+  expect(await minute()).toBe(0);
+  // The board's word before the computer is seen to be on: that ask and one more.
+  for (const one of p.heardAll("files")) one();
+  expect(await minute()).toBe(2);
+  // It is on, and does not answer: one ask every three seconds for all of them.
+  why = "board_unreadable";
+  for (const one of p.heardAll("files")) one();
+  expect(await minute()).toBe(21);
+  // It answers: one list, each card read once, and every helper's row is there.
+  why = undefined;
+  expect(await minute()).toBe(1 + names.length);
+  expect(p.document.querySelectorAll(".tk-row")).toHaveLength(names.length);
+  // Off again and on again.
+  why = "box_not_running";
+  await p.hear("files");
+  await minute();
+  const asked = p.asked.length;
+  expect(await minute()).toBe(0);
+  why = undefined;
+  await p.hear("files");
+  expect(p.asked.slice(asked)).toEqual(["list background-tasks", ...names.map((name) => `read schedule-t-${name}.md`)]);
 });
 
 it("reads and ticks no more once its element is off the page, and reads again put back", async () => {

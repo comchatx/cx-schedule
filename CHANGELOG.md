@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- With cx's computer off, the rows of tasks and commands no longer ask for their tab every three seconds: they read it again once the board says that files changed, which it does when the computer comes on. All the rows' parts on a page now share one reading; each asked for itself.
+
 ## 0.15.1
 
 - When cx makes a scheduled task of any kind, the answer it gets says that the task runs only while cx's computer is on, that a run missed is not made up, and when the computer switches itself off; for an `interval`, also that its count begins anew whenever its scheduler loads it. The list of tasks says it too, once.
