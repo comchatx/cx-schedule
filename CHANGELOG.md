@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.2
 
 - With cx's computer off, the rows of tasks and commands no longer ask for their tab every three seconds: they read it again once the board says that files changed, which it does when the computer comes on. All the rows' parts on a page now share one reading; each asked for itself.
 
