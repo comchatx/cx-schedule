@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 0.16.0
 
 - A task whose time passed while cx's computer was off shows ⊖ and that time where its last run stands, until its next run; its runs list the time with 没有运行 / Missed. A `once` task that missed its time showed nothing, or 失败 / Failed. The run is still not made up.
 - A run of cx's own that was cut off as cx's computer went off is kept in the task's runs as 已停止 / Stopped, with its time. It was left out.
