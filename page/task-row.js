@@ -144,7 +144,7 @@
   /** A helper's facts on a card (`who`), as its rows draw it; none where they do not read whole. */
   const whoOf = (who) => (who && typeof who === "object" && typeof who.title?.zh === "string" && typeof who.title?.en === "string"
     && who.title.zh.trim() !== "" && who.title.en.trim() !== "" && Number.isSafeInteger(who.face) && who.face >= 0
-    ? { cx: false, title: { zh: who.title.zh.trim(), en: who.title.en.trim() }, face: who.face } : undefined);
+    ? { cx: false, title: { zh: who.title.zh.trim(), en: who.title.en.trim() }, face: who.face, paused: who.paused === true } : undefined);
   /**
    * A task's card (`schedule-<id>.md`, `kind "task"`, `type "schedule"`), read; none for any other. A task run in a named helper is drawn
    * from its helper's runs alone: the one at work, else the last it ended, else none; a pause is no run, so the last
@@ -351,8 +351,8 @@
     function facts(one) {
       const status = one.last?.status;
       const every = h("span", { class: "tk-every" }, everyWords(one.schedule));
-      // Off, a task has no next run (the scheduler drops it): the switch says so, and nothing is drawn in its place.
-      const later = one.enabled && one.next !== undefined ? fact("todo", one.next, true) : null;
+      // Off, a task has no next run (the scheduler drops it), and none comes while its helper is paused: nothing is drawn in its place.
+      const later = one.enabled && !one.who?.paused && one.next !== undefined ? fact("todo", one.next, true) : null;
       if (fit === "card") {
         // How often and the last run as one part, the next run as the other: a narrow line breaks between facts only; a run under way and
         // its age stay together.
@@ -439,7 +439,8 @@
       // ▶ stands only on a task the scheduler holds on: while a switch press is out the row has none, as an off row has none, and it
       // comes with the read after the on's answer. A run asked before the on is saved is read off by the scheduler and never runs.
       // A task whose maker left the organisation is drawn off with no ▶ and no switch; × stays, for whoever may delete it.
-      const runs = one.makerLeft !== true && one.enabled && standsAs !== "running" && !waits(one, "on", "off");
+      // Nor on one whose helper is paused: the press would start nothing.
+      const runs = one.makerLeft !== true && one.enabled && !one.who?.paused && standsAs !== "running" && !waits(one, "on", "off");
       // On the organisation's board a task carries its maker's mark: whose conversation runs it, whose use it counts as.
       const maker = !onOrg || one.owner === undefined ? undefined : context.people?.find?.((each) => each.person === one.owner);
       // A maker with no display name is named by the letter the mark shows.
@@ -619,7 +620,7 @@
     const refused = (error) => { if (error?.message === "unavailable") keyed = false; };
 
     const rows = window.cxTaskRow({ h, icon, zh, state: { asking, open, every, calling, settling, failed }, keyed: () => keyed, press: (one, press) => press_(one, press),
-      draw: () => draw(), focusOn, say, page: where, context: () => board?.context, movable: given.movable === true, fit: given.fit });
+      draw: () => draw(), focusOn, say, page: where, context: () => board?.context, movable: given.movable === true, fit: given.fit, none: () => given.none?.() });
 
     /**
      * A key's command. The move is the package's own (`/cx-schedule move <id>`), on the presser's pi. Any other is the scheduler's, on the
@@ -678,7 +679,9 @@
       (given.draw ?? drawRows)(all, known);
       if (held?.act) {
         const again = document.getElementById(held.file)?.querySelector(`[data-act="${held.act}"]`);
-        (again ?? document.getElementById(held.file)?.querySelector('[data-act="switch"]'))?.focus({ preventScroll: true });
+        // A part's row that left by itself hands the keyboard on; one deleted is its press's to hand on.
+        const on = () => (given.none === undefined || gone.has(held.file) ? undefined : where.querySelector("[data-act]") ?? given.none());
+        (again ?? document.getElementById(held.file)?.querySelector('[data-act="switch"]') ?? on())?.focus({ preventScroll: true });
       }
     }
 
@@ -774,7 +777,7 @@
    * The rows as a part another package's page places (`comchatx.parts`): `<cx-schedule-tasks runner="<helper>">` draws that helper's
    * tasks, read from this package's tab, and every task where it names none; `fit="card"` fits them to a card. It runs as its page's own
    * script, so its keys go through that page's board and call the commands that page's package declares. Drawn once, however often the
-   * element is put back.
+   * element is put back. A page that sets the element's `none` answers it with the control the keyboard goes to once the last row left.
    */
   const TAB = "background-tasks";
   /** What a part's rows need of a page that is not the package's own, under its element alone, and the part's `own`; once a document. */
@@ -809,7 +812,7 @@
         let saying;
         const say = (words) => { clearTimeout(saying); said.textContent = ""; if (words !== "") saying = setTimeout(() => { said.textContent = words; }, 50); };
         window.cxTaskRows({ where: rowsAt, runner: this.getAttribute("runner") ?? undefined, tab: this.getAttribute("tab") ?? TAB,
-          fit: this.getAttribute("fit") === "card" ? "card" : "page", say }).start();
+          fit: this.getAttribute("fit") === "card" ? "card" : "page", say, none: () => this.none?.() }).start();
       }
     });
   }

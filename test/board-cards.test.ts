@@ -73,6 +73,7 @@ it("reads a helper's facts from a taker's report, on a run's state or alone, by 
   const facts = { version: 1, agent: "buy-box", helper: { title: { zh: " 购物车守护 ", en: "Buy Box guard" }, face: 4 } };
   expect(helperFacts({ version: 1, by: "buy-box", helper: facts.helper })).toEqual({ agent: "buy-box", who: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } });
   expect(helperFacts(facts)).toEqual({ agent: "buy-box", who: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } });
+  expect(helperFacts({ ...facts, helper: { ...facts.helper, paused: true } })?.who.paused).toBe(true);
   expect(helperFacts({ ...facts, key: "t1", state: "running", at: 1 })).toEqual({ agent: "buy-box", who: { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 } });
   for (const bad of [{ ...facts, version: 2 }, { ...facts, agent: "" }, { version: 1, agent: "buy-box" }, { ...facts, helper: { title: "Buy Box guard", face: 4 } }, { ...facts, helper: { title: { zh: "", en: "A" }, face: 4 } }, { ...facts, helper: { title: { zh: "A", en: "A" }, face: -1 } }, { ...facts, helper: { title: { zh: "A", en: "A" }, face: 1.5 } }, { ...facts, helper: { title: { zh: "A", en: "A" } } }, null]) {
     expect(helperFacts(bad)).toBeUndefined();

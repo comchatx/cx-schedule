@@ -128,8 +128,37 @@ it("cx-schedule-commands draws the commands of the helper it names alone, on a c
   await settle();
   expect(p.called).toEqual(["cx-background stop 8-bg1-2-helper"]);
   p.store.set("command-8-bg1-2-helper.md", { text: command("x", "the guard's", { runner: "buy-box", status: "killed", end: at(3, 9, 59) })["x"]!, modified: 9 });
+  const place = p.document.getElementById("stores")!;
+  place.setAttribute("tabindex", "-1");
+  Object.assign(p.where, { none: () => place });
+  (p.where.querySelector('[data-act="stop"]') as unknown as Press).focus();
   await p.hear("files");
-  expect(p.where.querySelector(".tk-row")?.getAttribute("data-state")).toBe("stopped");
+  // Ended, it leaves the helper's card, and the keyboard goes where the page says.
+  expect([p.where.querySelectorAll(".tk-row").length, p.document.activeElement?.id]).toEqual([0, "stores"]);
+});
+
+it("draws no next run and no ▶ on a task whose helper is paused, and both again once it goes on; the switch stands as it is", async () => {
+  const who = { title: { zh: "购物车守护", en: "Buy Box guard" }, face: 4 };
+  const p = host([card("t1", { runner: "buy-box", who: { ...who, paused: true } })], { runner: "buy-box", fit: "card" });
+  await settle();
+  const stands = () => [p.where.querySelector('[data-act="run"]') !== null, p.where.textContent!.includes("明天"), p.where.querySelector('[role="switch"]')?.getAttribute("aria-checked")];
+  expect(stands()).toEqual([false, false, "true"]);
+  p.store.set("schedule-t1.md", { text: cardText(card("t1", { runner: "buy-box", who })), modified: 9 });
+  await p.hear("files");
+  expect(stands()).toEqual([true, true, "true"]);
+});
+
+it("a last task deleted hands the keyboard to what the page's `none` answers", async () => {
+  const p = host([card("t1", { runner: "buy-box" })], { runner: "buy-box", fit: "card" });
+  await settle();
+  const next = p.document.getElementById("stores")!;
+  next.setAttribute("tabindex", "-1");
+  Object.assign(p.where, { none: () => next });
+  p.press('[data-act="delete"]');
+  p.press('[data-act="delete-yes"]');
+  p.store.clear();
+  await settle();
+  expect([p.where.querySelectorAll(".tk-row").length, p.document.activeElement?.id]).toEqual([0, "stores"]);
 });
 
 it("cx-schedule-commands draws every command where it names no helper, once however often it is put back, and nothing where there is none", async () => {

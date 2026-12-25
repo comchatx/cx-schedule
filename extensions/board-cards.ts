@@ -55,20 +55,20 @@ export function helperRun(data: unknown): { readonly key: string; readonly run: 
   return { key, run: { state, ...(typeof started === "number" && Number.isFinite(started) ? { started: iso(started) } : {}), ended: iso(at) } };
 }
 /** A runner's own facts: the title it is shown by, in each language, and its face's number. */
-export type Who = { readonly title: { readonly zh: string; readonly en: string }; readonly face: number };
+export type Who = { readonly title: { readonly zh: string; readonly en: string }; readonly face: number; readonly paused?: true };
 /**
- * The helper a report names and its facts, where it carries them: `helper: { title, face }`, on a run's state or alone, with no task,
+ * The helper a report names and its facts, where it carries them: `helper: { title, face, paused? }`, on a run's state or alone, with no task,
  * the helper named by `by` (`agent` in reports before `by`).
  */
 export function helperFacts(data: unknown): { readonly agent: string; readonly who: Who } | undefined {
   const said = typeof data === "object" && data !== null ? data as Record<string, unknown> : {};
   const agent = said["by"] ?? said["agent"], helper = said["helper"];
   if (said["version"] !== 1 || typeof agent !== "string" || agent === "" || typeof helper !== "object" || helper === null) return undefined;
-  const { title, face } = helper as Record<string, unknown>;
+  const { title, face, paused } = helper as Record<string, unknown>;
   const named = typeof title === "object" && title !== null ? title as Record<string, unknown> : {};
   const zh = typeof named["zh"] === "string" ? named["zh"].trim() : "", en = typeof named["en"] === "string" ? named["en"].trim() : "";
   if (zh === "" || en === "" || typeof face !== "number" || !Number.isSafeInteger(face) || face < 0) return undefined;
-  return { agent, who: { title: { zh, en }, face } };
+  return { agent, who: { title: { zh, en }, face, ...(paused === true ? { paused } : {}) } };
 }
 /** A card of this package's in the tab; the tab's other files are not this package's. */
 const CARD_FILE = /^schedule-([A-Za-z0-9_-]{1,80})\.md$/;
@@ -383,7 +383,7 @@ export function boardCards(pi: ExtensionAPI): void {
     if (facts !== undefined) {
       const before = faces.get(facts.agent);
       faces.set(facts.agent, facts.who);
-      if (before?.title !== facts.who.title || before?.face !== facts.who.face) follow?.();
+      if (before?.title !== facts.who.title || before?.face !== facts.who.face || before?.paused !== facts.who.paused) follow?.();
     }
     const said = helperRun(data);
     if (said === undefined) return;
