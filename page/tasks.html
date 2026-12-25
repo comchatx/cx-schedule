@@ -170,7 +170,7 @@
       run: "立即运行", del: "删除", cancel: "取消",
       delAsk: (name) => `删除“${name}”？其运行记录会一并删除。此操作无法撤销。`, delAskLeft: (name) => `删除“${name}”？此操作无法撤销。`, deleted: "已删除定时任务",
       runs: "运行记录", noRuns: "暂无运行记录", more: "显示更多",
-      did: { success: "已完成", error: "失败", stopped: "已停止", running: "正在运行", paused: "已暂停", resumed: "已恢复" }, didAt: (how, when) => `${when} ${how}`,
+      did: { success: "已完成", error: "失败", stopped: "已停止", missed: "没有运行", running: "正在运行", paused: "已暂停", resumed: "已恢复" }, didAt: (how, when) => `${when} ${how}`,
       yesterday: "昨天", tomorrow: "明天",
       notDone: "没有成功，请重试。",
     },
@@ -186,7 +186,7 @@
       run: "Run now", del: "Delete", cancel: "Cancel",
       delAsk: (name) => `Delete “${name}”? Its past runs will be deleted. This can't be undone.`, delAskLeft: (name) => `Delete “${name}”? This can't be undone.`, deleted: "Scheduled task deleted",
       runs: "Runs", noRuns: "No runs yet", more: "Show more",
-      did: { success: "Done", error: "Failed", stopped: "Stopped", running: "Running now", paused: "Paused", resumed: "Resumed" }, didAt: (how, when) => `${how} · ${when}`,
+      did: { success: "Done", error: "Failed", stopped: "Stopped", missed: "Missed", running: "Running now", paused: "Paused", resumed: "Resumed" }, didAt: (how, when) => `${how} · ${when}`,
       yesterday: "Yesterday", tomorrow: "Tomorrow",
       notDone: "That did not go through. Try again.",
     },
@@ -217,12 +217,12 @@
    */
   function readTask(file, raw, facts = factsOf(raw)) {
     if (facts === undefined || facts.kind !== "task" || facts.type !== "schedule") return undefined;
-    const runs = (Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at) })).filter((one) => one.at !== undefined);
+    const runs = (Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at), missed: one?.missed === true })).filter((one) => one.at !== undefined);
     const helped = typeof facts.runner === "string" && facts.runner !== "cx";
     const newest = runs.findLast((one) => one.status !== "paused");
     const last = helped
-      ? newest === undefined ? undefined : { status: ["running", "success", "stopped"].includes(newest.status) ? newest.status : "error", at: newest.at }
-      : facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at) } : undefined;
+      ? newest === undefined ? undefined : { ...newest, status: ["running", "success", "stopped"].includes(newest.status) ? newest.status : "error" }
+      : facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at), missed: facts.last.missed === true } : undefined;
     // A key acts on the task its file names: the card's own id must agree with the name, or the row has no keys.
     const named = /^schedule-([A-Za-z0-9_-]{1,80})\.md$/.exec(file)?.[1];
     return ({ file, type: "schedule", id: named, agrees: named !== undefined && facts.id === named,
@@ -398,10 +398,10 @@
       return draft('<circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2.4 2.2"/>');
     }
     /** One fact: a mark, then its time; its words for a screen reader after the time. */
-    const fact = (step, at, end) => h("span", { class: `tk-fact${end ? " tk-end" : ""}`, "data-step": step },
+    const fact = (step, at, end, said) => h("span", { class: `tk-fact${end ? " tk-end" : ""}`, "data-step": step },
       h("span", { class: "tk-mark", "data-step": step }, stepMark(step)),
       at !== undefined && h("span", { dir: "auto" }, rowTime(at)),
-      h("span", { class: "unseen" }, zh() ? `（${w().step[step]}）` : ` (${w().step[step]})`));
+      h("span", { class: "unseen" }, zh() ? `（${said || w().step[step]}）` : ` (${said || w().step[step]})`));
     /** How long: ticking on its own while under way, else from its start to its end; at the line's end where `end` says. */
     const age = (from, to, end) => {
       const t = span(Math.max(0, Math.floor(((to ?? Date.now()) - from) / 1000)));
@@ -424,11 +424,11 @@
         // How often and the last run as one part, the next run as the other: a narrow line breaks between facts only; a run under way and
         // its age stay together.
         const last = one.last === undefined ? null : status === "running" ? h("span", { class: "tk-pair" }, fact("now", one.last.at), age(one.last.at))
-          : fact(STEP[status] ?? "done", one.last.at);
+          : fact(STEP[status] ?? "done", one.last.at, false, one.last.missed && w().did.missed);
         return h("p", { class: "bp-line tk-facts" }, every === null && last === null ? null : h("span", { class: "tk-was" }, every, last), later);
       }
       const last = one.last === undefined ? null : status === "running" ? [fact("now", one.last.at), age(one.last.at)]
-        : fact(STEP[status] ?? "done", one.last.at);
+        : fact(STEP[status] ?? "done", one.last.at, false, one.last.missed && w().did.missed);
       return h("p", { class: "bp-line tk-facts" }, every, last, later);
     }
 
@@ -442,7 +442,7 @@
       // A pause and a resume are not runs: their mark's place is left empty, their words in line with the runs'.
       const entry = (r, n) => h("li", { "data-run": String(n), tabindex: "-1" },
         h("span", { class: "tk-mark", "data-step": STEP[r.status] ?? "todo", "aria-hidden": "true" }, STEP[r.status] === undefined ? null : stepMark(STEP[r.status])),
-        h("span", { dir: "auto" }, w().didAt(w().did[r.status] ?? r.status, rowTime(r.at))));
+        h("span", { dir: "auto" }, w().didAt(w().did[r.missed ? "missed" : r.status] ?? r.status, rowTime(r.at))));
       return h("ul", { class: "tk-runs", id: `${one.file}-runs`, "aria-label": w().runs },
         all.length === 0 ? h("li", {}, w().noRuns) : shown.map(entry),
         cut && h("li", { class: "tk-more" }, h("button", { type: "button", "data-act": a("more"), onclick: () => {

@@ -72,9 +72,12 @@ export function helperFacts(data: unknown): { readonly agent: string; readonly w
 }
 /** A card of this package's in the tab; the tab's other files are not this package's. */
 const CARD_FILE = /^schedule-([A-Za-z0-9_-]{1,80})\.md$/;
-/** The ended runs each task's card in the tab holds, by the task's id; a run at work is not among them. */
-export function readHelped(dir: string): Map<string, Run[]> {
-  const found = new Map<string, Run[]>();
+/**
+ * The ended runs each task's card in the tab holds, by the task's id, and the next run it says. A run at work is not among them, but one of
+ * cx's own that began before this process did (`began`) is over with the process it ran in: it is held as stopped, with its time.
+ */
+export function readHelped(dir: string, began = 0): Map<string, { readonly runs: Run[]; readonly next?: string }> {
+  const found = new Map<string, { runs: Run[]; next?: string }>();
   let names: string[];
   try { names = readdirSync(dir); } catch { return found; }
   for (const name of names) {
@@ -83,9 +86,10 @@ export function readHelped(dir: string): Map<string, Run[]> {
     let body: string;
     try { body = readFileSync(join(dir, name), "utf8"); } catch { continue; }
     const line = (key: string): unknown => { try { return JSON.parse(new RegExp(`^${key}: (.+)$`, "m").exec(body)?.[1] ?? "null"); } catch { return null; } };
-    const runs = line("runs");
-    if (typeof line("runner") !== "string" || !Array.isArray(runs)) continue;
-    found.set(id, runs.filter((one): one is Run => typeof one?.at === "string" && (one.status === "success" || one.status === "error" || one.status === "stopped" || one.status === "paused")));
+    const runs = line("runs"), runner = line("runner"), next = when(line("next"));
+    if (typeof runner !== "string" || !Array.isArray(runs)) continue;
+    const ended = runs.map((one) => (one?.status === "running" && runner === CX && Date.parse(one.at) < began ? { status: "stopped", at: one.at } : one));
+    found.set(id, { runs: ended.filter((one): one is Run => typeof one?.at === "string" && (one.status === "success" || one.status === "error" || one.status === "stopped" || one.status === "paused")), ...(next === undefined ? {} : { next }) });
   }
   return found;
 }
@@ -109,7 +113,7 @@ export type Card = {
   /** Who runs it: the helper its prompt's first line names, else `cx`. */
   readonly runner: string;
   readonly next?: string;
-  readonly last?: { readonly status: "running" | "success" | "error" | "stopped"; readonly at: string };
+  readonly last?: { readonly status: "running" | "success" | "error" | "stopped"; readonly at: string; readonly missed?: true };
   /** What the scheduler keeps of the task's history (at most 25, the oldest first): each run, pause and resume, with when it began. */
   readonly runs: readonly Run[];
   /** On the organisation's board: the person whose conversation holds the task, by the id their board is keyed by. */
@@ -119,7 +123,8 @@ export type Card = {
   /** For a task run in a named helper, the helper's facts as last said on the bus: its row draws the helper's face by them. */
   readonly who?: Who;
 };
-export type Run = { readonly status: "running" | "success" | "error" | "stopped" | "paused" | "resumed"; readonly at: string };
+/** A time that passed with no run is held as a run `stopped` at that time, `missed` beside it. */
+export type Run = { readonly status: "running" | "success" | "error" | "stopped" | "paused" | "resumed"; readonly at: string; readonly missed?: true };
 
 /** The scheduler's key for a conversation (`sessionStorageKey`): the sha256 of its id, in hexadecimal. */
 export const conversationKey = (sessionId: string): string => createHash("sha256").update(sessionId).digest("hex");
@@ -181,7 +186,7 @@ const text = (value: unknown): string | undefined => (typeof value === "string" 
 const when = (value: unknown): string | undefined => (typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : undefined);
 const STATUSES = new Set(["running", "success", "error"]);
 const KEPT = new Set([...STATUSES, "paused", "resumed"]);
-const history = (task: Stored): readonly { readonly status?: unknown; readonly createdAt?: unknown }[] => (Array.isArray(task.runHistory) ? task.runHistory : []);
+const history = (task: Stored): readonly { readonly status?: unknown; readonly createdAt?: unknown; readonly message?: unknown }[] => (Array.isArray(task.runHistory) ? task.runHistory : []);
 
 /** When the last run began or ended, as the sheet reads it: a success's `lastRunAt`; a failure's or a hand-over's own entry's start. */
 function lastOf(task: Stored): Card["last"] {
@@ -196,6 +201,21 @@ const runsOf = (task: Stored): Run[] => history(task).flatMap((one) => {
   const at = when(one?.createdAt);
   return typeof one?.status === "string" && KEPT.has(one.status) && at !== undefined ? [{ status: one.status as Run["status"], at }] : [];
 });
+
+/** The scheduler's own entry for a `once` task it finds past its time: no run. */
+const PAST = / is in the past$/;
+/**
+ * The time a task's card said it would run next, where that time has passed and neither the card nor the scheduler has a run from then on:
+ * the run was missed. None where a run is recorded, whatever became of it, or where the task is switched off.
+ */
+export function missedAt(task: Stored | undefined, card: { readonly runs: readonly Run[]; readonly next?: string }, now: number): string | undefined {
+  const due = Date.parse(card.next ?? "");
+  if (task === undefined || !(due <= now) || (task.enabled === false && task.type !== "once")) return undefined;
+  // The scheduler's timer and its record are the same clock's, a moment apart.
+  const since = (at: unknown): boolean => Date.parse(String(at)) >= due - 1000;
+  const ran = card.runs.some((one) => since(one.at)) || history(task).some((one) => STATUSES.has(String(one?.status)) && !PAST.test(String(one?.message)) && since(one?.createdAt));
+  return ran ? undefined : card.next;
+}
 
 /** What a named task's helper did: its present run, as last said on the bus, and the runs it ended, the oldest first. */
 export type Helped = { readonly now?: HelperRun; readonly runs: readonly Run[] };
@@ -230,7 +250,7 @@ export function cardOf(task: Stored, helped?: Helped, faces: ReadonlyMap<string,
   // A pause is no run: the last is the run's before it.
   const newest = own?.findLast((one) => one.status !== "paused");
   const last = named !== undefined ? undefined : own === undefined ? lastOf(task)
-    : newest === undefined || newest.status === "paused" || newest.status === "resumed" ? undefined : { status: newest.status, at: newest.at };
+    : newest === undefined || newest.status === "paused" || newest.status === "resumed" ? undefined : { ...newest, status: newest.status };
   return {
     file: `${PREFIX}${task.id}.md`, id: task.id, name,
     schedule: { type: typeof task.type === "string" ? task.type : "", expr: typeof task.schedule === "string" ? task.schedule.trim() : "" },
@@ -406,9 +426,14 @@ export function boardCards(pi: ExtensionAPI): void {
     const organisation = org === undefined ? undefined : { dir: org, moved: movedFile(dataDir, session) };
     mkdirSync(dataDir, { recursive: true });
     takeInOld(person, org);
-    // Each task's ended runs, as the cards hold them from before this start.
+    // Each task's ended runs, as the cards hold them from before this start, and the run it missed since, which nothing makes up for.
+    const now = Date.now(), stored = readTasks(tasks);
     for (const dir of [join(person, TAB), ...(org === undefined ? [] : [join(org, TAB)])]) {
-      for (const [id, runs] of readHelped(dir)) if (!helpers.has(id)) helpers.set(id, { runs });
+      for (const [id, card] of readHelped(dir, now - process.uptime() * 1000)) {
+        if (helpers.has(id)) continue;
+        const missed = missedAt(stored.find((one) => one?.id === id), card, now);
+        helpers.set(id, { runs: missed === undefined ? card.runs : [...card.runs, { status: "stopped" as const, at: missed, missed: true as const }].slice(-HELPED_KEPT) });
+      }
     }
     const write = (): void => { try { mirror(tasks, person, organisation, helpers, faces); } catch { /* mended at the next change */ } };
     follow = write;
