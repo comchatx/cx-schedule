@@ -229,7 +229,7 @@ it("the reviewer's projection: a handoff skipped at 13:57 and the helper's end a
   const tab = scratch();
   writeFileSync(join(tab, before.file), cardText(before));
   // A fresh session: no present run heard; the ended runs read back from the card.
-  const fresh = cardOf(stored, { runs: readHelped(tab).get("guard1")! })!;
+  const fresh = cardOf(stored, { runs: readHelped(tab).get("guard1")!.runs })!;
   const plain = cardOf({ ...stored, id: "plain1", name: "Plain", prompt: "Check B0A." })!;
   const p = page([fresh, plain]);
   await settle();
@@ -248,6 +248,21 @@ it("the reviewer's projection: a handoff skipped at 13:57 and the helper's end a
   expect(collapsed("plain1")).toContain(hm(recorded));
   expect(expanded("plain1")).toHaveLength(1);
   expect(expanded("plain1")[0]).toContain(hm(skipped));
+});
+
+it("a missed run has the mark of a stopped one and its time, and its own word for a screen reader and in the list of runs; the next run takes its place", async () => {
+  const missed = { status: "stopped" as const, at: at(3, 9), missed: true as const }, ended = { status: "stopped" as const, at: at(3, 9) }, done = { status: "success" as const, at: at(3, 10) };
+  const files = [card("mine", { last: missed, runs: [missed] }), card("guard", { runner: "buy-box", runs: [missed] }), card("once", { enabled: false, last: missed, runs: [missed] }), card("cut", { last: ended, runs: [ended] }), card("later", { last: done, runs: [missed, done] })];
+  for (const [locale, word, cut] of [["zh", "没有运行", "已停止"], ["en", "Missed", "Stopped"]] as const) {
+    const p = page(files, locale);
+    await settle();
+    const facts = (id: string) => [...p.row(id).querySelectorAll('.tk-fact[data-step="stopped"]')].map((one) => one.querySelector(".unseen")!.textContent!.replace(/[（）() ]/g, ""));
+    expect(["mine", "guard", "once", "cut", "later"].map(facts)).toEqual([[word], [word], [word], [cut], []]);
+    for (const id of ["mine", "cut", "later"]) (p.row(id).querySelector('[data-act="runs"]') as unknown as { click(): void }).click();
+    await settle();
+    const lines = (id: string) => [...p.row(id).querySelectorAll(".tk-runs > li")].map((one) => [one.querySelector(".tk-mark")!.getAttribute("data-step"), one.textContent!.includes(word)]);
+    expect(["mine", "cut", "later"].map(lines)).toEqual([[["stopped", true]], [["stopped", false]], [["done", false], ["stopped", true]]]);
+  }
 });
 
 it("a named task's runs are drawn as the card holds them, its helper's: one an older package's card has waiting as at work, ended runs done, failed, 已停止 or 已暂停, its last result the last run's and never a pause's", async () => {
