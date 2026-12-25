@@ -231,6 +231,15 @@ it("the parts of six helpers share each reading, ask at most twice with the comp
   expect(p.asked.slice(asked)).toEqual(["list background-tasks", ...names.map((name) => `read schedule-t-${name}.md`)]);
 });
 
+it("draws with this package's own reader where the page has set an older copy's since", async () => {
+  const p = host([card("t1", { name: "mine", runner: "buy-box" })], { runner: "nobody" });
+  const old = (): never => { throw new Error("the page's older copy"); };
+  Object.assign(p.window, { cxTaskRow: old, cxTaskRows: old });
+  for (const tag of ["cx-schedule-tasks", "cx-schedule-commands"]) p.document.getElementById("stores")!.append(p.document.createElement(tag));
+  await settle();
+  expect([...p.document.querySelectorAll("#stores .tk-name")].map((one) => one.textContent)).toEqual(["mine"]);
+});
+
 it("reads and ticks no more once its element is off the page, and reads again put back", async () => {
   const p = host([card("t1", { runs: [{ status: "running", at: at(3, 9, 0) }], runner: "buy-box" })], {});
   await settle();
