@@ -253,7 +253,7 @@
     doc.head.append(style);
   }
 
-  window.cxTaskRow = (host) => {
+  const taskRow = window.cxTaskRow = (host) => {
     /**
      * The rows keep the places they were given when the page was opened, for as long as it stays open: a task switched off or on, by
      * the pointer or the keyboard, stays where it is, so nothing moves from under a hand and a second press acts on the same task. A
@@ -599,7 +599,7 @@
    * The 后台任务 page adds its own cards beside the tasks: `files(file)`, which of the tab's files are read; `card(file, raw, facts)`, how
    * one is read; `draw(all, known)`, the page itself, drawn from every card read; `heard()`, after each read; `told()`, at a change of context.
    */
-  window.cxTaskRows = (given) => {
+  const taskRows = window.cxTaskRows = (given) => {
     const board = window.cxBoard;
     const root = document.documentElement;
     const zh = () => !/^en\b/i.test(root.dataset.locale || board?.context?.locale || root.lang);
@@ -643,7 +643,7 @@
     /** A command answered `unavailable` takes the keys away: there is no command to call. */
     const refused = (error) => { if (error?.message === "unavailable") keyed = false; };
 
-    const rows = window.cxTaskRow({ h, icon, zh, state: { asking, open, every, calling, settling, failed }, keyed: () => keyed, press: (one, press) => press_(one, press),
+    const rows = taskRow({ h, icon, zh, state: { asking, open, every, calling, settling, failed }, keyed: () => keyed, press: (one, press) => press_(one, press),
       draw: () => draw(), focusOn, say, page: where, context: () => board?.context, movable: given.movable === true, fit: given.fit, none: () => given.none?.() });
 
     /**
@@ -834,7 +834,8 @@
         this.append(rowsAt, said);
         let saying;
         const say = (words) => { clearTimeout(saying); said.textContent = ""; if (words !== "") saying = setTimeout(() => { said.textContent = words; }, 50); };
-        window.cxTaskRows({ where: rowsAt, runner: this.getAttribute("runner") ?? undefined, tab: this.getAttribute("tab") ?? TAB,
+        // This file's own, not the page's: a page may hold an older copy of it, which has set `window.cxTaskRows` since.
+        taskRows({ where: rowsAt, runner: this.getAttribute("runner") ?? undefined, tab: this.getAttribute("tab") ?? TAB,
           fit: this.getAttribute("fit") === "card" ? "card" : "page", say, none: () => this.none?.() }).start();
       }
     });

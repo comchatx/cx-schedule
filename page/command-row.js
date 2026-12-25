@@ -22,6 +22,8 @@
    */
   const SETTLE_MS = 10_000;
 
+  /** The rows' host of the `task-row.js` this file came with: a page's own older copy may set another by the time a part is placed. */
+  const taskRows = window.cxTaskRows;
   /** `of()`: the host the rows are read, drawn and pressed through, asked for at each use, since the host is made with this reader. */
   window.cxCommandRows = (of) => {
     const w = () => ({ ...of().rows.words(), ...(of().zh() ? WORDS.zh : WORDS.en) });
@@ -173,7 +175,7 @@
         let saying;
         const say = (words) => { clearTimeout(saying); said.textContent = ""; if (words !== "") saying = setTimeout(() => { said.textContent = words; }, 50); };
         const commands = window.cxCommandRows(() => host);
-        const host = window.cxTaskRows({ where: this.#list, tab: this.getAttribute("tab") ?? TAB, say, files: commands.ours,
+        const host = taskRows({ where: this.#list, tab: this.getAttribute("tab") ?? TAB, say, files: commands.ours,
           card: (file, _raw, facts) => commands.read(file, facts), draw: (all, known) => { if (known) this.from(commands, all); }, heard: commands.heard, none: () => this.none?.() });
         host.start();
       }
