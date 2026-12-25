@@ -12,7 +12,7 @@ description: "Scheduled tasks in cx's computer (cx 的电脑), in the cloud and 
 - A task that stands as an `interval` is moved to the clock by `scheduler_update` with its `taskId`, `type: "cron"` and the `schedule`: the same task, its name, prompt and runs kept. Nothing moves by itself.
 - A `cron` or `interval` task has no end of its own: it runs until it is switched off or deleted, and a `cron` with a day and a month comes round again the next year.
 - A task that runs more often than cx's computer's idle threshold keeps it awake, and that time is billed.
-- A `cron` schedule, and a `once` date and time written with no zone, is read in the seller's time zone, which cx's computer keeps; `date '+%F %T %Z %z'` prints it. `nextRunAt` gives the same moment in UTC.
+- A `cron` schedule, and a `once` date and time written with no zone, is read in the seller's time zone, which cx's computer keeps; `date '+%F %T %Z %z'` prints it. The scheduler's answers give `nextRunAt` in that zone.
 
 ## Where a task lands
 
@@ -25,7 +25,7 @@ description: "Scheduled tasks in cx's computer (cx 的电脑), in the cloud and 
 
 - A task whose prompt's first line is `helper: <name>`, the name in letters, digits, `.`, `_` and `-` and the word `helper` in lower case, names a helper; the rest of the prompt is its task.
 - Where an installed plugin runs helpers, each run of such a task goes to that helper as its job, the task's name the job's title, and cx takes no turn to start it.
-- Where none is installed, each run goes to cx as any run, its first line included.
+- Where none is installed and on, such a run does not take place and cx is not woken for it; the task stays, and a `once` is spent.
 - A helper cannot switch a task off, its own included; cx can.
 - The task's row on 定时任务 draws the helper's runs as that plugin says them: at work, then done, stopped, paused or failed. The scheduler's own record of each hand-over is not drawn.
 - A run the helper could not start, as where no helper of that name is installed, is drawn failed; the task stays on and runs again at its next time.

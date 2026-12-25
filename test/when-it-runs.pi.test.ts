@@ -37,3 +37,19 @@ it("any other answer is the scheduler's own alone: a list of none, a task that w
   const all = await answers(make("interval", "30m"), make("interval", "soon"), (taskId) => ["scheduler_update", { taskId, name: "Another" }]);
   expect([...none, ...all].map((one) => one.length)).toEqual([1, 2, 1, 1]);
 }, 30_000);
+
+it("every answer gives the next run in the computer's zone, as the same moment, east and west of UTC and in it", async () => {
+  const before = process.env["TZ"];
+  try {
+    for (const [zone, offset] of [["Asia/Shanghai", "+08:00"], ["America/Phoenix", "-07:00"], ["UTC", "+00:00"]] as const) {
+      process.env["TZ"] = zone;
+      const all = await answers(make("cron", "0 9 * * *"), (taskId) => ["scheduler_get", { taskId }], (taskId) => ["scheduler_update", { taskId, name: "Another" }], () => ["scheduler_list", {}]);
+      const next = all.map((one) => [JSON.parse(one[0]!) as { nextRunAt: string } | { nextRunAt: string }[]].flat()[0]!.nextRunAt);
+      expect(next[0]).toMatch(new RegExp(`^\\d{4}-\\d\\d-\\d\\dT09:00:00\\${offset}$`));
+      expect(new Set(next).size).toBe(1);
+      expect(new Date(next[0]!).getTime() % 1000).toBe(0);
+    }
+  } finally {
+    if (before === undefined) delete process.env["TZ"]; else process.env["TZ"] = before;
+  }
+}, 60_000);
