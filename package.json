@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-schedule",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "description": "Lets cx do things for you at the times you set.",
   "license": "MIT",
   "author": "ComChatX",
@@ -91,7 +91,8 @@
     "extensions": [
       "./extensions/board-cards.ts",
       "./extensions/run-notice.ts",
-      "./extensions/in-helper.ts"
+      "./extensions/in-helper.ts",
+      "./extensions/when-it-runs.ts"
     ],
     "skills": [
       "./skills"
