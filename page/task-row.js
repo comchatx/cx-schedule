@@ -41,10 +41,10 @@
      face holds it: set on the same element, cx's colours and the pair would each name the other. */
   .tk-who[data-who="helper"] > svg { --cx-forest: var(--a); --cx-forest-shade: var(--a); --cx-sand: var(--b); --cx-sand-shade: var(--b); }
   .tk-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-5); margin: 0; font-variant-numeric: tabular-nums; }
+  .tk-facts:empty { display: none; }
   .tk-facts > .tk-end { margin-inline-start: auto; }
   .tk-fact { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
   .tk-fact[data-step="todo"], .tk-fact[data-step="now"], .tk-age[data-since] { color: var(--ink); }
-  .tk-every > code { font-size: var(--size-caption); }
   .tk-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--size-small); height: var(--size-small); }
   .tk-mark > svg { display: block; width: var(--size-small); height: var(--size-small); }
   .tk-mark[data-step="done"] { color: var(--quiet); }
@@ -105,7 +105,7 @@
       run: "立即运行", del: "删除", cancel: "取消",
       delAsk: (name) => `删除“${name}”？其运行记录会一并删除。此操作无法撤销。`, delAskLeft: (name) => `删除“${name}”？此操作无法撤销。`, deleted: "已删除定时任务",
       runs: "运行记录", noRuns: "暂无运行记录", more: "显示更多",
-      did: { success: "已完成", error: "失败", stopped: "已停止", running: "正在运行", paused: "已暂停", resumed: "已恢复" }, didAt: (how, when) => `${when} ${how}`,
+      did: { success: "已完成", error: "失败", stopped: "已停止", missed: "没有运行", running: "正在运行", paused: "已暂停", resumed: "已恢复" }, didAt: (how, when) => `${when} ${how}`,
       yesterday: "昨天", tomorrow: "明天",
       notDone: "没有成功，请重试。",
     },
@@ -121,7 +121,7 @@
       run: "Run now", del: "Delete", cancel: "Cancel",
       delAsk: (name) => `Delete “${name}”? Its past runs will be deleted. This can't be undone.`, delAskLeft: (name) => `Delete “${name}”? This can't be undone.`, deleted: "Scheduled task deleted",
       runs: "Runs", noRuns: "No runs yet", more: "Show more",
-      did: { success: "Done", error: "Failed", stopped: "Stopped", running: "Running now", paused: "Paused", resumed: "Resumed" }, didAt: (how, when) => `${how} · ${when}`,
+      did: { success: "Done", error: "Failed", stopped: "Stopped", missed: "Missed", running: "Running now", paused: "Paused", resumed: "Resumed" }, didAt: (how, when) => `${how} · ${when}`,
       yesterday: "Yesterday", tomorrow: "Tomorrow",
       notDone: "That did not go through. Try again.",
     },
@@ -152,12 +152,12 @@
    */
   function readTask(file, raw, facts = factsOf(raw)) {
     if (facts === undefined || facts.kind !== "task" || facts.type !== "schedule") return undefined;
-    const runs = (Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at) })).filter((one) => one.at !== undefined);
+    const runs = (Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at), missed: one?.missed === true })).filter((one) => one.at !== undefined);
     const helped = typeof facts.runner === "string" && facts.runner !== "cx";
     const newest = runs.findLast((one) => one.status !== "paused");
     const last = helped
-      ? newest === undefined ? undefined : { status: ["running", "success", "stopped"].includes(newest.status) ? newest.status : "error", at: newest.at }
-      : facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at) } : undefined;
+      ? newest === undefined ? undefined : { ...newest, status: ["running", "success", "stopped"].includes(newest.status) ? newest.status : "error" }
+      : facts.last && typeof facts.last === "object" ? { status: String(facts.last.status ?? ""), at: time(facts.last.at), missed: facts.last.missed === true } : undefined;
     // A key acts on the task its file names: the card's own id must agree with the name, or the row has no keys.
     const named = /^schedule-([A-Za-z0-9_-]{1,80})\.md$/.exec(file)?.[1];
     return ({ file, type: "schedule", id: named, agrees: named !== undefined && facts.id === named,
@@ -288,22 +288,24 @@
     }
     /** A time as a row's time says it: the clock alone for today's, the day before it for any other (tomorrow's as Claude's 明天). */
     const rowTime = (ms) => (dayKey(ms) === dayKey(Date.now()) ? clock(ms) : `${dayName(ms)}${zh() ? " " : ", "}${clock(ms)}`);
-    /** A schedule as it is stored, in Claude's words for its list where they fit; any other expression as stored, in the face for code. */
+    /** A schedule in Claude's words for its list where they fit; any other is left out, and the row's next run says when. */
     function everyWords(schedule) {
       const expr = String(schedule?.expr ?? "").trim();
       if (schedule?.type === "interval") {
-        const hours = /^(\d+)h$/.exec(expr);
-        if (hours !== null && Number(hours[1]) > 0) return Number(hours[1]) === 1 ? w().hourly : w().everyHours(Number(hours[1]));
-        return h("code", { dir: "ltr" }, expr);
+        // The scheduler's own units; whole hours or minutes have words, seconds that make neither have none.
+        const [, n, unit] = /^(\d+)([smhd])$/.exec(expr) ?? [], minutes = (Number(n) * { s: 1, m: 60, h: 3600, d: 86400 }[unit]) / 60;
+        if (minutes > 0 && minutes % 60 === 0) return minutes === 60 ? w().hourly : w().everyHours(minutes / 60);
+        if (minutes > 0 && Number.isInteger(minutes)) return minutes === 1 ? w().everyMinute : w().everyMinutes(minutes);
+        return undefined;
       }
       if (schedule?.type === "once") return w().once;
-      if (schedule?.type !== "cron") return h("code", { dir: "ltr" }, expr);
+      if (schedule?.type !== "cron") return undefined;
       const parts = expr.split(/\s+/);
       const [minute, hour, dom, month, dow] = parts;
       const at = () => `${two(Number(hour))}:${two(Number(minute))}`;
       const minuteOk = /^\d+$/.test(minute ?? "") && Number(minute) < 60;
       const hourOk = /^\d+$/.test(hour ?? "") && Number(hour) < 24;
-      // A step is even only where it divides the hour or the day: any other is left as stored.
+      // A step is even only where it divides the hour or the day: any other has no words.
       const step = (field, of) => { const n = Number(/^\*\/(\d+)$/.exec(field ?? "")?.[1]); return n > 0 && n < of && of % n === 0 ? n : undefined; };
       if (parts.length === 5 && dom === "*" && month === "*" && dow === "*") {
         const minutes = minute === "*" ? 1 : step(minute, 60), hours = step(hour, 24);
@@ -316,7 +318,7 @@
         if (dow === "1-5") return w().weekdays(at());
         if (/^[0-7](,[0-7])*$/.test(dow ?? "")) return w().weekly(w().dayList(dow.split(",").map((day) => w().dayNames[Number(day) % 7])), at());
       }
-      return h("code", { dir: "ltr" }, expr);
+      return undefined;
     }
 
     // ---- Marks and facts ----
@@ -331,10 +333,10 @@
       return draft('<circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2.4 2.2"/>');
     }
     /** One fact: a mark, then its time; its words for a screen reader after the time. */
-    const fact = (step, at, end) => h("span", { class: `tk-fact${end ? " tk-end" : ""}`, "data-step": step },
+    const fact = (step, at, end, said) => h("span", { class: `tk-fact${end ? " tk-end" : ""}`, "data-step": step },
       h("span", { class: "tk-mark", "data-step": step }, stepMark(step)),
       at !== undefined && h("span", { dir: "auto" }, rowTime(at)),
-      h("span", { class: "unseen" }, zh() ? `（${w().step[step]}）` : ` (${w().step[step]})`));
+      h("span", { class: "unseen" }, zh() ? `（${said || w().step[step]}）` : ` (${said || w().step[step]})`));
     /** How long: ticking on its own while under way, else from its start to its end; at the line's end where `end` says. */
     const age = (from, to, end) => {
       const t = span(Math.max(0, Math.floor(((to ?? Date.now()) - from) / 1000)));
@@ -350,18 +352,18 @@
 
     function facts(one) {
       const status = one.last?.status;
-      const every = h("span", { class: "tk-every" }, everyWords(one.schedule));
+      const said = everyWords(one.schedule), every = said === undefined ? null : h("span", { class: "tk-every" }, said);
       // Off, a task has no next run (the scheduler drops it), and none comes while its helper is paused: nothing is drawn in its place.
       const later = one.enabled && !one.who?.paused && one.next !== undefined ? fact("todo", one.next, true) : null;
       if (fit === "card") {
         // How often and the last run as one part, the next run as the other: a narrow line breaks between facts only; a run under way and
         // its age stay together.
         const last = one.last === undefined ? null : status === "running" ? h("span", { class: "tk-pair" }, fact("now", one.last.at), age(one.last.at))
-          : fact(STEP[status] ?? "done", one.last.at);
-        return h("p", { class: "bp-line tk-facts" }, h("span", { class: "tk-was" }, every, last), later);
+          : fact(STEP[status] ?? "done", one.last.at, false, one.last.missed && w().did.missed);
+        return h("p", { class: "bp-line tk-facts" }, every === null && last === null ? null : h("span", { class: "tk-was" }, every, last), later);
       }
       const last = one.last === undefined ? null : status === "running" ? [fact("now", one.last.at), age(one.last.at)]
-        : fact(STEP[status] ?? "done", one.last.at);
+        : fact(STEP[status] ?? "done", one.last.at, false, one.last.missed && w().did.missed);
       return h("p", { class: "bp-line tk-facts" }, every, last, later);
     }
 
@@ -375,7 +377,7 @@
       // A pause and a resume are not runs: their mark's place is left empty, their words in line with the runs'.
       const entry = (r, n) => h("li", { "data-run": String(n), tabindex: "-1" },
         h("span", { class: "tk-mark", "data-step": STEP[r.status] ?? "todo", "aria-hidden": "true" }, STEP[r.status] === undefined ? null : stepMark(STEP[r.status])),
-        h("span", { dir: "auto" }, w().didAt(w().did[r.status] ?? r.status, rowTime(r.at))));
+        h("span", { dir: "auto" }, w().didAt(w().did[r.missed ? "missed" : r.status] ?? r.status, rowTime(r.at))));
       return h("ul", { class: "tk-runs", id: `${one.file}-runs`, "aria-label": w().runs },
         all.length === 0 ? h("li", {}, w().noRuns) : shown.map(entry),
         cut && h("li", { class: "tk-more" }, h("button", { type: "button", "data-act": a("more"), onclick: () => {

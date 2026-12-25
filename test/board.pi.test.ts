@@ -1,7 +1,8 @@
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
-import { chmodSync, existsSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, it } from "vitest";
-import { boardCards } from "../extensions/board-cards.js";
+import { boardCards, cardOf, cardText, TAB, tasksFile } from "../extensions/board-cards.js";
 import { box, until, users } from "./box.js";
 
 /** cx makes one task by the scheduler's own tool; its card, as the extension wrote it, and the task's id. */
@@ -102,6 +103,29 @@ it("one run, then the same conversation reloaded: the task runs once, and nothin
     await new Promise((done) => setTimeout(done, 1_000));
     expect(users(pi.session).filter((one) => one === "Check my top listing's price")).toHaveLength(1);
     expect(pi.cards()[file]).not.toContain("press:");
+  } finally {
+    await pi.close();
+  }
+}, 30_000);
+
+it("a time that passed while the computer was off: with the scheduler's own start, each kind of task shows it missed and is not run, and a run cut off then is stopped", async () => {
+  const due = new Date(Date.now() - 3_600_000).toISOString(), made = new Date(Date.now() - 86_400_000).toISOString();
+  const base = { intervalSeconds: 0, enabled: true, createdAt: made, updatedAt: made, runCount: 0, runHistory: [], nextRunAt: due };
+  const pi = await box([boardCards], undefined, false, [], (data, sessionId) => {
+    const all = [{ id: "daily", type: "cron", schedule: "30 8 * * *" }, { id: "hourly", type: "interval", schedule: "1h", intervalSeconds: 3600 }, { id: "once", type: "once", schedule: due }, { id: "cut", type: "cron", schedule: "30 8 * * *" }]
+      .map((one) => ({ ...base, name: one.id, prompt: `Check ${one.id}`, sessionId, ...one, ...(one.id === "cut" ? { lastStatus: "success", lastRunAt: due, nextRunAt: new Date(Date.now() + 3_600_000).toISOString(), runHistory: [{ id: "h", status: "success", createdAt: due }] } : {}) }));
+    writeFileSync(tasksFile(data, sessionId), JSON.stringify(all));
+    const tab = join(data, "..", "..", "board", "seller", TAB);
+    mkdirSync(tab, { recursive: true });
+    for (const one of all) { const card = cardOf(one, one.id === "cut" ? { now: { state: "running", started: due }, runs: [] } : undefined)!; writeFileSync(join(tab, card.file), cardText(card)); }
+  });
+  try {
+    const of = (id: string): Record<string, unknown> => Object.fromEntries(pi.cards()[`schedule-${id}.md`]!.split("\n").filter((line) => line.includes(": ")).map((line) => [line.slice(0, line.indexOf(": ")), JSON.parse(line.slice(line.indexOf(": ") + 2))]));
+    await until(() => (of("once")["enabled"] === false && Date.parse(String(of("daily")["next"])) > Date.now() && Date.parse(String(of("hourly")["next"])) > Date.now() ? true : undefined), "the scheduler's start on the cards");
+    const missed = { status: "stopped", at: due, missed: true };
+    for (const id of ["daily", "hourly", "once"]) expect([id, of(id)["last"], of(id)["runs"]]).toEqual([id, missed, [missed]]);
+    expect([of("cut")["last"], of("cut")["runs"]]).toEqual([{ status: "stopped", at: due }, [{ status: "stopped", at: due }]]);
+    expect(users(pi.session)).toEqual([]);
   } finally {
     await pi.close();
   }
