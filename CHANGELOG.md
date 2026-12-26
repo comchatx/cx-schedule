@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Where cx's computer may go off by itself before a run, one line over the tasks says that they run only while it is on, with the time set at 自动关机 / Switch off when idle: 「定时任务只在 cx 的电脑开着时运行。 自动关机 10 分钟 ›」. A press opens the window of cx's computer, where that is changed. The line goes once the task has missed a run. A task that repeats within that time keeps the computer on by itself and brings no line. It stands on the 后台任务 page and wherever a page places the tasks.
+- A run missed because cx's computer was off says so in the task's runs: 当时 cx 的电脑关着 / cx's computer was off. Where that is not known it says 没有运行 / Missed alone, as before. ⊖ and its time in the task's row open the runs, as the task's name does.
+- A next run whose time has passed is no longer shown as the next one while the computer is off.
+- An app that does not tell the page when the computer goes off draws neither the line nor the reason.
+
 ## 0.16.0
 
 - A task whose time passed while cx's computer was off shows ⊖ and that time where its last run stands, until its next run; its runs list the time with 没有运行 / Missed. A `once` task that missed its time showed nothing, or 失败 / Failed. The run is still not made up.

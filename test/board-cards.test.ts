@@ -1,7 +1,7 @@
-import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { boardCards, cardOf, cardText, helperFacts, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, readCard, helperRun, endedRun, missedAt, readHelped, type Run, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
+import { boardCards, cardOf, cardText, helperFacts, conversationKey, dataDirOf, mirror, move, movedFile, namedHelper, readCard, helperRun, endedRun, missedAt, offBefore, readHelped, type Run, organisationDir, TAB, tasksFile } from "../extensions/board-cards.js";
 import { scratch } from "./pi.js";
 
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -231,7 +231,7 @@ function hooked(box: ReturnType<typeof tree>, sent: string[] = []) {
   boardCards({ sendUserMessage: send, sendMessage: send, on: (name: string, hook: (event: unknown, ctx: unknown) => void) => hooks.set(name, hook), registerCommand: () => undefined, events: { on: () => () => undefined } } as never);
   return {
     start: (sessionId = "conversation-a") => hooks.get("session_start")!({}, { cwd: box.root, sessionManager: { getSessionId: () => sessionId } }),
-    stop: () => hooks.get("session_shutdown")!({}, {}),
+    stop: (reason = "reload") => hooks.get("session_shutdown")!({ reason }, { cwd: box.root }),
   };
 }
 
@@ -280,6 +280,35 @@ it("at session start a missed run is kept on the card as stopped, missed, at its
   }
   const after = cardOf(task(), { runs: [missed as Run, { status: "success", at: "2026-12-07T08:30:05.000Z" }] })!;
   expect(after.last).toEqual({ status: "success", at: "2026-12-07T08:30:05.000Z" });
+});
+
+it("a missed run says that the computer was off where cx closed before it and the computer began after it; not where the close was not written, nor in a later life of the computer", () => {
+  const box = tree({ [A]: [] }), boot = Date.parse("2026-12-04T12:00:00Z"), file = join(box.data, "cx-schedule-off.json"), due = ["2026-12-04T07:59:00Z", "2026-12-04T08:30:00Z", "2026-12-04T12:00:01Z"];
+  mkdirSync(box.data, { recursive: true });
+  expect(due.map(offBefore(box.data, boot))).toEqual([false, false, false]);
+  writeFileSync(file, JSON.stringify({ closed: Date.parse("2026-12-04T08:00:00Z") }));
+  expect(due.map(offBefore(box.data, boot))).toEqual([false, true, false]);
+  // The next life, whose close before it was not written: what was off before is known as before, no more.
+  expect([...due, "2026-12-04T15:00:00Z"].map(offBefore(box.data, boot + 86_400_000))).toEqual([false, true, false, false]);
+  // cx closed and started again while the computer stayed on.
+  writeFileSync(file, JSON.stringify({ closed: boot + 60_000 }));
+  expect(["2026-12-04T12:00:30Z", "2026-12-04T12:01:30Z"].map(offBefore(box.data, boot))).toEqual([false, false]);
+  writeFileSync(file, "{");
+  expect(due.map(offBefore(box.data, boot))).toEqual([false, false, false]);
+});
+
+it("cx's close is written as its session quits, not at a reload, and a run missed since is kept on the card with it", () => {
+  const box = tree({ [A]: [task({ nextRunAt: "2099-12-07T08:30:00.000Z" })] }), file = join(box.data, "cx-schedule-off.json"), next = "2026-12-04T08:30:00.000Z";
+  let ext = hooked(box);
+  ext.start(); ext.stop("reload");
+  expect(existsSync(file)).toBe(false);
+  ext = hooked(box);
+  ext.start(); ext.stop("quit");
+  expect(Object.keys(JSON.parse(readFileSync(file, "utf8")) as object)).toEqual(["closed"]);
+  writeFileSync(file, JSON.stringify({ closed: Date.parse(next) - 60_000, began: Date.parse(next) + 60_000 }));
+  writeFileSync(join(box.tab, CARD), cardText(cardOf(task({ nextRunAt: next }), { runs: [] })!));
+  ext = hooked(box);
+  try { ext.start(); expect(JSON.parse(/^runs: (.*)$/m.exec(box.cards()[CARD]!)![1]!)).toEqual([{ status: "stopped", at: next, missed: true, off: true }]); } finally { ext.stop(); }
 });
 
 it("a run of cx's own that the card shows at work from before this process is kept as stopped, with its time; one begun since, and a helper's, are not", () => {
