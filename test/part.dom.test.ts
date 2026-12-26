@@ -81,7 +81,7 @@ it("draws every task where the element names no helper, fitted to a card where i
   expect(p.asked.filter((one) => one === "list background-tasks")).toHaveLength(lists);
 });
 
-it("draws over its helper's tasks that they run only while the computer is on, left out where another task's runs keep it on; the press keeps the keyboard as the rows are drawn again, and a next run goes as its time passes", async () => {
+it("draws over its helper's tasks that they run only while the computer is on, whatever another's task does; the press keeps the keyboard as the rows are drawn again, and a next run goes as its time passes", async () => {
   const hourly = { type: "cron", expr: "17 * * * *" }, soon = at(3, 10, 17);
   const p = host([card("mine", { runner: "buy-box", schedule: hourly, next: soon }), card("often", { schedule: { type: "cron", expr: "*/5 * * * *" }, next: at(3, 10, 5) })], { runner: "buy-box" });
   const opened: number[] = [];
@@ -89,11 +89,7 @@ it("draws over its helper's tasks that they run only while the computer is on, l
   const tell = async (minutes: number | null) => { Object.assign(p.board, { context: { locale: "zh", autoOff: { minutes, mayChange: true } }, computer: () => { opened.push(1); return Promise.resolve(); } }); await p.hear("context"); };
   await settle();
   expect(line()).toBeNull();
-  // The other's run every five minutes keeps the computer on for this one's.
   await tell(10);
-  expect(line()).toBeNull();
-  p.store.delete("schedule-often.md");
-  await p.hear("files");
   expect([line()?.tagName, line()?.textContent]).toEqual(["BUTTON", "定时任务只在 cx 的电脑开着时运行。自动关机 10 分钟 ›"]);
   p.press(".tk-awake");
   await p.hear("files");

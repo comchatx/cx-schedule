@@ -378,14 +378,12 @@
     const changes = () => idle() !== undefined && autoOff().mayChange === true && typeof window.cxBoard?.computer === "function";
     const openComputer = () => { void window.cxBoard.computer(); };
     /**
-     * The one line over the tasks shown, until the first missed run of each that has a run to come. When the computer goes off is not known
-     * here, so it is left out only where a task of `all` keeps the computer on by itself: one whose runs lie no further apart than its minutes,
-     * and whose next has not passed.
+     * The one line over the tasks shown, while one of them has a run to come and none missed yet. When the computer goes off is not known here,
+     * so only a task that keeps it on by itself needs none: its runs lie no further apart than the minutes, and its next has not passed.
      */
-    function awake(tasks, all = tasks) {
+    function awake(tasks) {
       const minutes = idle();
-      const kept = (one) => comes(one) && one.next > Date.now() - LATE && apart(one.schedule) <= minutes;
-      if (minutes === undefined || all.some(kept) || !tasks.some((one) => comes(one) && one.last?.missed !== true && !one.runs.some((run) => run.missed))) return null;
+      if (minutes === undefined || !tasks.some((one) => comes(one) && one.last?.missed !== true && !one.runs.some((run) => run.missed) && !(one.next >= Date.now() && apart(one.schedule) <= minutes))) return null;
       const may = changes(), hours = Math.floor(minutes / 60), long = minutes < 60 ? w().minutes(minutes) : minutes % 60 === 0 ? w().hours(hours) : w().hoursMinutes(hours, minutes % 60);
       return h(may ? "button" : "p", { class: "tk-awake", ...(may ? { type: "button", onclick: openComputer } : {}) }, h("span", {}, w().onlyOn),
         h("span", {}, `${w().autoOff} ${long}`, may && h("span", { "aria-hidden": "true" }, " ›")));
@@ -746,7 +744,7 @@
     const drawRows = (all) => {
       if (!known) return;
       const tasks = all.filter((one) => one.type === "schedule" && (runner === undefined || one.runner === runner));
-      given.over?.replaceChildren(...[rows.awake(tasks, all)].filter(Boolean));
+      given.over?.replaceChildren(...[rows.awake(tasks)].filter(Boolean));
       where.replaceChildren(...rows.sorted(tasks).map((one) => rows.row(one)));
     };
     /** When the first next run drawn has passed, and the rows are drawn without it. */
