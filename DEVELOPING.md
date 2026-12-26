@@ -18,6 +18,8 @@ Each draws its rows as the 后台任务 page does. With no `runner` it draws eve
 
 Over a helper's tasks the element draws by itself the line that they run only while cx's computer is on, from the board's `context.autoOff` and `cxBoard.computer()`; the placing page says nothing of it.
 
+A missed run's reason, 当时 cx 的电脑关着, is told from when cx closed and when the computer next started, so it is untrue in one case: cx closes by itself, the computer stays on, a run falls due in those minutes, and the computer then stops before cx opens again.
+
 A page that carries the task row in its own script instead (cx Helpers) fills its region with `scripts/fill-task-row.mjs <page> --from <task-row.js>`.
 
 ## Develop

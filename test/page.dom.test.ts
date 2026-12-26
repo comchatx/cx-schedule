@@ -292,16 +292,19 @@ it("over the tasks one line says that they run only while the computer is on, wh
   expect(line(older)?.[1]).toBe("P");
 });
 
-it("the line is a forecast through every task's runs: one that comes in time keeps the computer on for the next, and a task that has missed a run has no part in it", async () => {
+it("the line is left out only where a task's own even runs keep the computer on; how long the computer still stays on is not guessed, and a task that has missed a run has no part in it", async () => {
   const said = async (files: Card[], minutes: number) => line(await told(files, { minutes, mayChange: true }))?.[0]?.replace(/^.*自动关机 /, "") ?? null;
-  const daily = card("daily", { schedule: { type: "cron", expr: "30 8 * * *" } }), often = card("often", { schedule: { type: "cron", expr: "*/5 * * * *" }, next: at(3, 10, 5) });
-  const guard = card("guard", { schedule: hourly, next: at(3, 10, 17) });
+  const cron = (id: string, expr: string, next = at(3, 10, 30)) => card(id, { schedule: { type: "cron", expr }, next });
+  const guard = card("guard", { schedule: hourly, next: at(3, 10, 17) }), often = cron("often", "*/5 * * * *", at(3, 10, 5)), daily = cron("daily", "30 8 * * *", at(4, 8, 30));
   expect([await said([guard], 59), await said([guard], 60), await said([daily], 480), await said([daily, often], 10), await said([often], 4)]).toEqual(["59 分钟 ›", null, "8 小时 ›", null, "4 分钟 ›"]);
-  // Every half hour by day: in time until the evening. Every 90 minutes. On workdays alone.
-  expect([await said([card("day", { schedule: { type: "cron", expr: "0,30 9-17 * * *" }, next: at(3, 10, 30) })], 60), await said([card("span", { schedule: { type: "interval", expr: "90m" }, next: at(3, 11, 30) })], 90), await said([card("work", { next: at(4, 8, 30) })], 90)]).toEqual(["1 小时 ›", null, "1 小时 30 分钟 ›"]);
-  // Once: in time, or after the computer goes off. Off, or its helper paused: no run to come.
-  const once = (next: string) => card("once", { schedule: { type: "once", expr: next }, next });
-  expect([await said([once(at(3, 10, 5))], 10), await said([once(at(3, 10, 30))], 10), await said([card("off", { enabled: false, next: undefined as never })], 10)]).toEqual([null, "10 分钟 ›", null]);
+  expect([await said([cron("six", "0 */6 * * *", at(3, 12))], 360), await said([card("span", { schedule: { type: "interval", expr: "90m" }, next: at(3, 11, 30) })], 90), await said([card("span", { schedule: { type: "interval", expr: "90m" }, next: at(3, 11, 30) })], 89)]).toEqual([null, null, "1 小时 29 分钟 ›"]);
+  // By day alone, on workdays alone, uneven: a longer gap follows.
+  expect([await said([cron("day", "0,30 9-17 * * *")], 60), await said([cron("work", "*/5 * * * 1-5")], 60), await said([cron("uneven", "*/7 * * * *")], 60)]).toEqual(["1 小时 ›", "1 小时 ›", "1 小时 ›"]);
+  // Due once in seven minutes: the computer may have been at rest for some of its ten already. Off: no run to come.
+  const once = card("once", { schedule: { type: "once", expr: at(3, 10, 7) }, next: at(3, 10, 7) });
+  expect([await said([once], 10), await said([card("off", { enabled: false, next: undefined as never })], 10)]).toEqual(["10 分钟 ›", null]);
+  // The task that kept it on did not run at its time: it keeps nothing on.
+  expect(await said([daily, { ...often, next: at(3, 9, 55) }], 10)).toBe("10 分钟 ›");
   const missed = { status: "stopped" as const, at: at(3, 9, 17), missed: true as const };
   expect([await said([{ ...guard, last: missed, runs: [missed] }], 10), await said([{ ...guard, runs: [missed, { status: "success", at: at(3, 9, 40) }] }, daily], 10)]).toEqual([null, "10 分钟 ›"]);
 });
@@ -322,6 +325,22 @@ it("a run missed with the computer off says so in its row; the newest is the pre
   expect((await runs({ minutes: 10, mayChange: false }, "en")).lines).toEqual(words);
   expect((await runs({ minutes: null, mayChange: true }, "en")).lines).toEqual(words);
   expect((await runs(undefined)).lines).toEqual([["09:17 没有运行", false], ["08:17 没有运行", false], ["07:17 没有运行", false]]);
+});
+
+it("the mark and time of a missed last run open the task's runs and close them, as its name does, and keep the keyboard; any other last run is no press", async () => {
+  const missed = { status: "stopped" as const, at: at(3, 9, 17), missed: true as const }, done = { status: "success" as const, at: at(3, 9, 17) };
+  for (const runner of ["cx", "buy-box"]) {
+    const p = page([card("missed", { runner, last: missed, runs: [missed] }), card("done", { runner, last: done, runs: [done] })]);
+    await settle();
+    const key = () => p.row("missed").querySelector('[data-act="missed"]') as unknown as { focus(): void; click(): void; getAttribute(name: string): string | null; textContent: string };
+    const stands = () => [key().getAttribute("aria-expanded"), p.row("missed").querySelector('[data-act="runs"]')!.getAttribute("aria-expanded"), p.row("missed").querySelector(".tk-runs") !== null, p.document.activeElement === (key() as unknown)];
+    expect([key().textContent, stands()]).toEqual(["09:17（没有运行）", ["false", "false", false, false]]);
+    key().focus(); key().click();
+    expect(stands()).toEqual(["true", "true", true, true]);
+    key().click();
+    expect(stands()).toEqual(["false", "false", false, true]);
+    expect(p.row("done").querySelectorAll(".tk-facts button")).toHaveLength(0);
+  }
 });
 
 it("a next run whose time has passed is not drawn as the next any more", async () => {

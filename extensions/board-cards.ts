@@ -219,7 +219,8 @@ export function missedAt(task: Stored | undefined, card: { readonly runs: readon
 
 /**
  * When cx's computer was last off: cx closed (`closed`, written as the session quits, which it does as the computer stops) and the start
- * of the computer that came after it (`began`). A close that was not written, a crash's, leaves none for that time.
+ * of the computer that came after it (`began`). A close that was not written leaves none for that time. Accepted: cx closed by itself,
+ * the computer still on, a run due in those minutes and the computer then stopped before cx opened again reads as off too.
  */
 type Off = { readonly closed?: number; readonly began?: number };
 const offFile = (dataDir: string): string => join(dataDir, "cx-schedule-off.json");
