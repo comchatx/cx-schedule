@@ -81,6 +81,32 @@ it("draws every task where the element names no helper, fitted to a card where i
   expect(p.asked.filter((one) => one === "list background-tasks")).toHaveLength(lists);
 });
 
+it("draws over its helper's tasks that they run only while the computer is on, reckoned with every task's runs; the press keeps the keyboard as the rows are drawn again, and a next run goes as its time passes", async () => {
+  const hourly = { type: "cron", expr: "17 * * * *" }, soon = at(3, 10, 17);
+  const p = host([card("mine", { runner: "buy-box", schedule: hourly, next: soon }), card("often", { schedule: { type: "cron", expr: "*/5 * * * *" }, next: at(3, 10, 5) })], { runner: "buy-box" });
+  const opened: number[] = [];
+  const line = () => p.where.querySelector(".tk-awake") as unknown as (Press & { tagName: string; textContent: string }) | null;
+  const tell = async (minutes: number | null) => { Object.assign(p.board, { context: { locale: "zh", autoOff: { minutes, mayChange: true } }, computer: () => { opened.push(1); return Promise.reject(new Error("unavailable")); } }); await p.hear("context"); };
+  await settle();
+  expect(line()).toBeNull();
+  // The other's run every five minutes keeps the computer on for this one's.
+  await tell(10);
+  expect(line()).toBeNull();
+  p.store.delete("schedule-often.md");
+  await p.hear("files");
+  expect([line()?.tagName, line()?.textContent]).toEqual(["BUTTON", "定时任务只在 cx 的电脑开着时运行。自动关机 10 分钟 ›"]);
+  p.press(".tk-awake");
+  await p.hear("files");
+  expect([opened, p.document.activeElement === (line() as unknown)]).toEqual([[1], true]);
+  const todo = () => p.where.querySelector('.tk-fact[data-step="todo"]') !== null;
+  vi.setSystemTime(new Date(Date.parse(soon) + 59_000)); for (const tick of p.ticks) tick();
+  expect(todo()).toBe(true);
+  vi.setSystemTime(new Date(Date.parse(soon) + 60_000)); for (const tick of p.ticks) tick();
+  expect(todo()).toBe(false);
+  await tell(null);
+  expect(line()).toBeNull();
+});
+
 it("presses a task's keys through the page's board, and reads cx-schedule's tab again when the board says its files changed", async () => {
   const p = host([card("t1", { name: "每天守护 Buy Box", runner: "buy-box" })], { runner: "buy-box" });
   await settle();

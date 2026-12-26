@@ -123,8 +123,8 @@ export type Card = {
   /** For a task run in a named helper, the helper's facts as last said on the bus: its row draws the helper's face by them. */
   readonly who?: Who;
 };
-/** A time that passed with no run is held as a run `stopped` at that time, `missed` beside it. */
-export type Run = { readonly status: "running" | "success" | "error" | "stopped" | "paused" | "resumed"; readonly at: string; readonly missed?: true };
+/** A time that passed with no run is held as a run `stopped` at that time, `missed` beside it, and `off` where cx's computer was off then. */
+export type Run = { readonly status: "running" | "success" | "error" | "stopped" | "paused" | "resumed"; readonly at: string; readonly missed?: true; readonly off?: true };
 
 /** The scheduler's key for a conversation (`sessionStorageKey`): the sha256 of its id, in hexadecimal. */
 export const conversationKey = (sessionId: string): string => createHash("sha256").update(sessionId).digest("hex");
@@ -215,6 +215,21 @@ export function missedAt(task: Stored | undefined, card: { readonly runs: readon
   const since = (at: unknown): boolean => Date.parse(String(at)) >= due - 1000;
   const ran = card.runs.some((one) => since(one.at)) || history(task).some((one) => STATUSES.has(String(one?.status)) && !PAST.test(String(one?.message)) && since(one?.createdAt));
   return ran ? undefined : card.next;
+}
+
+/**
+ * When cx's computer was last off: cx closed (`closed`, written as the session quits, which it does as the computer stops) and the start
+ * of the computer that came after it (`began`). A close that was not written, a crash's, leaves none for that time.
+ */
+type Off = { readonly closed?: number; readonly began?: number };
+const offFile = (dataDir: string): string => join(dataDir, "cx-schedule-off.json");
+const readOff = (dataDir: string): Off => { try { return (JSON.parse(readFileSync(offFile(dataDir), "utf8")) as Off | null) ?? {}; } catch { return {}; } };
+const writeOff = (dataDir: string, off: Off): void => { try { writeFileSync(offFile(dataDir), JSON.stringify(off)); } catch { /* no reason is said then */ } };
+/** The time it was off, kept from the first start after it; a start in the same life of the computer finds none that began since. */
+export function offBefore(dataDir: string, bootMs = Date.now() - uptime() * 1000): (at: string) => boolean {
+  let { closed, began } = readOff(dataDir);
+  if (closed !== undefined && began === undefined) writeOff(dataDir, { closed, began: began = bootMs });
+  return (at) => closed !== undefined && began !== undefined && closed <= Date.parse(at) && Date.parse(at) < began;
 }
 
 /** What a named task's helper did: its present run, as last said on the bus, and the runs it ended, the oldest first. */
@@ -427,12 +442,12 @@ export function boardCards(pi: ExtensionAPI): void {
     mkdirSync(dataDir, { recursive: true });
     takeInOld(person, org);
     // Each task's ended runs, as the cards hold them from before this start, and the run it missed since, which nothing makes up for.
-    const now = Date.now(), stored = readTasks(tasks);
+    const now = Date.now(), stored = readTasks(tasks), wasOff = offBefore(dataDir);
     for (const dir of [join(person, TAB), ...(org === undefined ? [] : [join(org, TAB)])]) {
       for (const [id, card] of readHelped(dir, now - process.uptime() * 1000)) {
         if (helpers.has(id)) continue;
         const missed = missedAt(stored.find((one) => one?.id === id), card, now);
-        helpers.set(id, { runs: missed === undefined ? card.runs : [...card.runs, { status: "stopped" as const, at: missed, missed: true as const }].slice(-HELPED_KEPT) });
+        helpers.set(id, { runs: missed === undefined ? card.runs : [...card.runs, { status: "stopped" as const, at: missed, missed: true as const, ...(wasOff(missed) ? { off: true as const } : {}) }].slice(-HELPED_KEPT) });
       }
     }
     const write = (): void => { try { mirror(tasks, person, organisation, helpers, faces); } catch { /* mended at the next change */ } };
@@ -444,7 +459,10 @@ export function boardCards(pi: ExtensionAPI): void {
     } catch { /* mended at the next session start */ }
     write();
   });
-  pi.on("session_shutdown", end);
+  pi.on("session_shutdown", (event, ctx) => {
+    end();
+    if (event.reason === "quit") writeOff(dataDirOf(ctx.cwd, isProjectTrusted(ctx)), { closed: Date.now() });
+  });
   pi.registerCommand(COMMAND, {
     description: "Board keys for scheduled tasks. Subcommands: move <task-id>, to the organisation's board; sync, which writes the 后台任务 cards as the task file stands now.",
     handler: async (args, ctx) => {

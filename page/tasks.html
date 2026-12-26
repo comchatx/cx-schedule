@@ -138,6 +138,17 @@
   .tk-runs > li { display: flex; align-items: center; gap: var(--space-2); }
   .tk-runs > li:focus { outline: none; }
   .tk-runs > .tk-more { margin-top: var(--space-1); }
+  /* A press that opens the window of cx's computer, in the form of that window's own rows (main's .cw-row-link), a quiet › at its end:
+     the line over the tasks (its words and the switch's value), and a missed run in the list of runs. */
+  .tk-awake, .tk-run-open { box-sizing: border-box; display: flex; align-items: center; padding: var(--space-1) var(--space-2); border: none; border-radius: var(--radius); background: none; color: inherit; font: inherit; text-align: start; }
+  .tk-awake { justify-content: space-between; gap: var(--space-2) var(--space-4); width: calc(100% + 2 * var(--space-2)); margin: 0 calc(var(--space-2) * -1); color: var(--quiet); font-size: var(--size-small); line-height: var(--leading-small); }
+  .tk-awake > :first-child { flex: 1; min-width: 0; text-wrap: balance; }
+  .tk-awake > :last-child { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tk-runs > li > .tk-run-open { flex: 1; gap: var(--space-2); min-width: 0; margin: calc(var(--space-1) * -1) calc(var(--space-2) * -1); }
+  .tk-run-open > :last-child { margin-inline-start: auto; }
+  button:is(.tk-awake, .tk-run-open) { cursor: pointer; }
+  button:is(.tk-awake, .tk-run-open):hover { background: var(--float-hover); }
+  button:is(.tk-awake, .tk-run-open):focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
   /* On a helper's card (designer correction 8, after Home Assistant's automations list): the name and its keys on the first line, the
      name in two lines before it is cut; the facts across the whole row under them, breaking between two facts only, every line from the
      name's edge, the next run at the line's end where it fits; the question and the runs after. */
@@ -172,6 +183,7 @@
       runs: "运行记录", noRuns: "暂无运行记录", more: "显示更多",
       did: { success: "已完成", error: "失败", stopped: "已停止", missed: "没有运行", running: "正在运行", paused: "已暂停", resumed: "已恢复" }, didAt: (how, when) => `${when} ${how}`,
       yesterday: "昨天", tomorrow: "明天",
+      onlyOn: "定时任务只在 cx 的电脑开着时运行。", autoOff: "自动关机", hours: (n) => `${n} 小时`, wasOff: "当时 cx 的电脑关着",
       notDone: "没有成功，请重试。",
     },
     en: {
@@ -188,6 +200,7 @@
       runs: "Runs", noRuns: "No runs yet", more: "Show more",
       did: { success: "Done", error: "Failed", stopped: "Stopped", missed: "Missed", running: "Running now", paused: "Paused", resumed: "Resumed" }, didAt: (how, when) => `${how} · ${when}`,
       yesterday: "Yesterday", tomorrow: "Tomorrow",
+      onlyOn: "Scheduled tasks run only while cx's computer is on.", autoOff: "Switch off when idle", hours: (n) => `${n} hr`, wasOff: "cx's computer was off",
       notDone: "That did not go through. Try again.",
     },
   };
@@ -205,6 +218,36 @@
     }
     return facts;
   }
+  const DAY = 86_400_000;
+  /** How long past its time a run is still drawn as the next: the card is written again as it begins. */
+  const LATE = 60_000;
+  /** The numbers a field of a `cron` names, below `of`; none where it does not read. */
+  function field(text, of) {
+    const named = new Set();
+    for (const part of String(text).split(",")) {
+      const read = /^(?:\*|(\d+)(?:-(\d+))?)(?:\/([1-9]\d*))?$/.exec(part);
+      if (read === null) return undefined;
+      const [, from, to, step] = read, last = Number(to ?? (from === undefined || step !== undefined ? of - 1 : from));
+      for (let n = Number(from ?? 0); n <= last && n < of; n += Number(step ?? 1)) named.add(n);
+    }
+    return named;
+  }
+  /** The run after the one at `at`; none after a `once`. One whose days are picked, or whose form does not read, is taken a day on: the computer never waits so long. */
+  function after(schedule, at) {
+    const expr = String(schedule?.expr ?? "").trim();
+    if (schedule?.type === "once") return Infinity;
+    const [, n, unit] = /^([1-9]\d*)([smhd])$/.exec(expr) ?? [];
+    if (schedule?.type === "interval" && n !== undefined) return at + Number(n) * { s: 1000, m: 60_000, h: 3_600_000, d: DAY }[unit];
+    const [minute, hour, ...days] = expr.split(/\s+/), minutes = field(minute, 60), hours = field(hour, 24);
+    if (days.join(" ") !== "* * *" || !minutes?.size || !hours?.size) return at + DAY;
+    const next = new Date(at);
+    next.setSeconds(0, 0);
+    do {
+      next.setMinutes(next.getMinutes() + 1);
+      if (!hours.has(next.getHours())) next.setHours(next.getHours() + 1, 0);
+    } while (!hours.has(next.getHours()) || !minutes.has(next.getMinutes()));
+    return next.getTime();
+  }
   const time = (value) => { const at = Date.parse(value); return Number.isFinite(at) ? at : undefined; };
   /** A helper's facts on a card (`who`), as its rows draw it; none where they do not read whole. */
   const whoOf = (who) => (who && typeof who === "object" && typeof who.title?.zh === "string" && typeof who.title?.en === "string"
@@ -217,7 +260,7 @@
    */
   function readTask(file, raw, facts = factsOf(raw)) {
     if (facts === undefined || facts.kind !== "task" || facts.type !== "schedule") return undefined;
-    const runs = (Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at), missed: one?.missed === true })).filter((one) => one.at !== undefined);
+    const runs = (Array.isArray(facts.runs) ? facts.runs : []).map((one) => ({ status: String(one?.status ?? ""), at: time(one?.at), missed: one?.missed === true, off: one?.off === true })).filter((one) => one.at !== undefined);
     const helped = typeof facts.runner === "string" && facts.runner !== "cx";
     const newest = runs.findLast((one) => one.status !== "paused");
     const last = helped
@@ -415,11 +458,46 @@
       }
     };
 
+    /** Whether the task has a run to come. */
+    const comes = (one) => one.type === "schedule" && one.enabled && !one.who?.paused && one.next !== undefined;
+
+    // ---- cx's computer going off by itself, as the platform tells the page (`context.autoOff`); one that does not tell it draws none of this ----
+    const autoOff = () => host.context?.()?.autoOff ?? undefined;
+    /** After how many idle minutes it goes off; none where it is kept on, or not told. */
+    const idle = () => (Number(autoOff()?.minutes) > 0 ? Number(autoOff().minutes) : undefined);
+    /** Whether a press may open the window of cx's computer, where the person changes that: not a member's, nor one of an app without the call. */
+    const changes = () => idle() !== undefined && autoOff().mayChange === true && typeof window.cxBoard?.computer === "function";
+    const openComputer = () => { try { void Promise.resolve(window.cxBoard.computer()).catch(() => {}); } catch { /* no window to open */ } };
+    /**
+     * The one line over the tasks shown: said while a run of theirs falls after the computer goes off, until that task's first missed run.
+     * A forecast from now: a run that comes in time keeps the computer on for its minutes more, whichever task's it is, so it goes through
+     * the runs of `all`, one after the other, for two days; a day's runs are the next day's again.
+     */
+    function awake(tasks, all = tasks) {
+      const minutes = idle();
+      if (minutes === undefined) return null;
+      const runs = all.filter(comes).map((one) => ({ at: one.next, schedule: one.schedule })), until = Date.now() + 2 * DAY;
+      let end = Date.now() + minutes * 60_000, off = false;
+      while (runs.length > 0) {
+        const first = runs.reduce((a, b) => (b.at < a.at ? b : a));
+        off = first.at !== Infinity && first.at > end;
+        if (off || first.at > until) break;
+        end = Math.max(end, first.at + minutes * 60_000);
+        first.at = after(first.schedule, first.at);
+      }
+      const misses = (one) => comes(one) && one.last?.missed !== true && !one.runs.some((run) => run.missed) && (one.schedule?.type !== "once" || one.next > end);
+      if (!off || !tasks.some(misses)) return null;
+      const may = changes(), hours = Math.floor(minutes / 60), long = minutes < 60 ? w().minutes(minutes) : minutes % 60 === 0 ? w().hours(hours) : w().hoursMinutes(hours, minutes % 60);
+      return h(may ? "button" : "p", { class: "tk-awake", ...(may ? { type: "button", onclick: openComputer } : {}) }, h("span", {}, w().onlyOn),
+        h("span", {}, `${w().autoOff} ${long}`, may && h("span", { "aria-hidden": "true" }, " ›")));
+    }
+
     function facts(one) {
       const status = one.last?.status;
       const said = everyWords(one.schedule), every = said === undefined ? null : h("span", { class: "tk-every" }, said);
       // Off, a task has no next run (the scheduler drops it), and none comes while its helper is paused: nothing is drawn in its place.
-      const later = one.enabled && !one.who?.paused && one.next !== undefined ? fact("todo", one.next, true) : null;
+      // Nor is a time that has passed: with cx's computer off nothing writes the card again.
+      const later = comes(one) && one.next > Date.now() - LATE ? fact("todo", one.next, true) : null;
       if (fit === "card") {
         // How often and the last run as one part, the next run as the other: a narrow line breaks between facts only; a run under way and
         // its age stay together.
@@ -440,9 +518,14 @@
       const cut = all.length > 5 && !state.every.has(one.file);
       const shown = cut ? all.slice(0, 5) : all;
       // A pause and a resume are not runs: their mark's place is left empty, their words in line with the runs'.
-      const entry = (r, n) => h("li", { "data-run": String(n), tabindex: "-1" },
-        h("span", { class: "tk-mark", "data-step": STEP[r.status] ?? "todo", "aria-hidden": "true" }, STEP[r.status] === undefined ? null : stepMark(STEP[r.status])),
-        h("span", { dir: "auto" }, w().didAt(w().did[r.missed ? "missed" : r.status] ?? r.status, rowTime(r.at))));
+      // A run missed with the computer off says so; the newest such is the press that opens its window, while it still goes off by itself.
+      const wasOff = (r) => r.missed && r.off && autoOff() !== undefined, press = changes() ? all.findIndex(wasOff) : -1;
+      const entry = (r, n) => {
+        const parts = [h("span", { class: "tk-mark", "data-step": STEP[r.status] ?? "todo", "aria-hidden": "true" }, STEP[r.status] === undefined ? null : stepMark(STEP[r.status])),
+          h("span", { dir: "auto" }, w().didAt(w().did[r.missed ? "missed" : r.status] ?? r.status, rowTime(r.at))), wasOff(r) && h("span", {}, w().wasOff)];
+        return h("li", { "data-run": String(n), tabindex: "-1" }, ...(n !== press ? parts
+          : [h("button", { type: "button", class: "tk-run-open", "data-act": a("computer"), onclick: openComputer }, ...parts, h("span", { "aria-hidden": "true" }, "›"))]));
+      };
       return h("ul", { class: "tk-runs", id: `${one.file}-runs`, "aria-label": w().runs },
         all.length === 0 ? h("li", {}, w().noRuns) : shown.map(entry),
         cut && h("li", { class: "tk-more" }, h("button", { type: "button", "data-act": a("more"), onclick: () => {
@@ -591,7 +674,7 @@
     }
 
     // A helper's face's two colours, for the 帮手 card's own faces: the one table both pages draw from.
-    return { pair, token, whoOf, whoMark: (who) => whoMark(who, zh()), words: w, readTask, factsOf, pressedAs, standing, sorted: placed, span, rowTime, everyWords, ring, stepMark, fact, age, tick, waits, busyWith, handOn, shown, row };
+    return { pair, token, whoOf, whoMark: (who) => whoMark(who, zh()), words: w, readTask, factsOf, pressedAs, standing, sorted: placed, span, rowTime, everyWords, ring, stepMark, fact, age, tick, waits, busyWith, handOn, shown, awake, row };
   };
 
   /** An element with its attributes and children, as the rows build theirs; `on…` is a listener. */
@@ -660,9 +743,9 @@
    * `where`. `window.cxTaskRows({ where, runner?, tab?, … })` answers `{ rows, start, read, draw, … }`; `start()` draws and reads.
    *
    * `runner`: the helper whose tasks alone are drawn; every task where none is given. `tab`: the tab its cards are read from, the page's
-   * own where none is given. `fit`: as `cxTaskRow`'s. `say(words)`: what a reader hears; `movable`: whether the move key may stand.
+   * own where none is given. `over`: where the line over the rows stands, that they run only while the computer is on. `fit`: as `cxTaskRow`'s. `say(words)`: what a reader hears; `movable`: whether the move key may stand.
    * The 后台任务 page adds its own cards beside the tasks: `files(file)`, which of the tab's files are read; `card(file, raw, facts)`, how
-   * one is read; `draw(all, known)`, the page itself, drawn from every card read; `heard()`, after each read; `told()`, at a change of context.
+   * one is read; `draw(all, known)`, the page itself, drawn from every card read, with `rows.awake(tasks)` over the tasks; `heard()`, after each read; `told()`, at a change of context.
    */
   const taskRows = window.cxTaskRows = (given) => {
     const board = window.cxBoard;
@@ -758,14 +841,20 @@
     const drawRows = (all) => {
       if (!known) return;
       const tasks = all.filter((one) => one.type === "schedule" && (runner === undefined || one.runner === runner));
+      given.over?.replaceChildren(...[rows.awake(tasks, all)].filter(Boolean));
       where.replaceChildren(...rows.sorted(tasks).map((one) => rows.row(one)));
     };
+    /** When the first next run drawn has passed, and the rows are drawn without it. */
+    let passes = Infinity;
     function draw() {
       const focused = document.activeElement;
       const held = focused?.closest?.(".tk-row") ? { file: focused.closest(".tk-row").id, act: focused.dataset.act } : undefined;
       // A card with an owner is the organisation's: drawn on its board alone, never as one's own.
       const all = [...cards.values()].filter((one) => !gone.has(one.file) && (one.owner === undefined || onOrg())).map((one) => (one.type === "schedule" ? rows.shown(one) : one)).filter(Boolean);
+      const line = focused?.classList?.contains("tk-awake") === true;
       (given.draw ?? drawRows)(all, known);
+      passes = Math.min(...all.map((one) => (one.next + LATE > Date.now() ? one.next + LATE : Infinity)));
+      if (line) (given.over ?? where).querySelector("button.tk-awake")?.focus({ preventScroll: true });
       if (held?.act) {
         const again = document.getElementById(held.file)?.querySelector(`[data-act="${held.act}"]`);
         // A part's row that left by itself hands the keyboard on; one deleted is its press's to hand on.
@@ -855,6 +944,7 @@
       setInterval(() => {
         if (!where.isConnected) return;
         if (away) { away = false; read(); }
+        if (Date.now() >= passes) draw();
         rows.tick(where);
       }, 1000);
     }
@@ -893,14 +983,14 @@
       connectedCallback() {
         if (this.dataset.drawn !== undefined) return;
         this.dataset.drawn = "";
-        window.cxPartStyle("cx-schedule-tasks");
-        const rowsAt = h("ul", { class: "bp-rows" });
+        window.cxPartStyle("cx-schedule-tasks", "cx-schedule-tasks .tk-awake { margin-bottom: var(--space-3); }");
+        const over = h("div"), rowsAt = h("ul", { class: "bp-rows" });
         const said = h("span", { class: "unseen", role: "status" });
-        this.append(rowsAt, said);
+        this.append(over, rowsAt, said);
         let saying;
         const say = (words) => { clearTimeout(saying); said.textContent = ""; if (words !== "") saying = setTimeout(() => { said.textContent = words; }, 50); };
         // This file's own, not the page's: a page may hold an older copy of it, which has set `window.cxTaskRows` since.
-        taskRows({ where: rowsAt, runner: this.getAttribute("runner") ?? undefined, tab: this.getAttribute("tab") ?? TAB,
+        taskRows({ where: rowsAt, over, runner: this.getAttribute("runner") ?? undefined, tab: this.getAttribute("tab") ?? TAB,
           fit: this.getAttribute("fit") === "card" ? "card" : "page", say, none: () => this.none?.() }).start();
       }
     });
@@ -1144,7 +1234,7 @@
     const tasks = rows.sorted(all.filter((one) => one.type !== "command")), ran = all.filter((one) => one.type === "command");
     part.from(commands, ran);
     page.replaceChildren(...(all.length === 0 ? [h("p", { class: "board-empty", tabindex: "-1" }, w().empty)]
-      : [list("schedule", tasks.length, h("ul", { class: "bp-rows" }, tasks.map((one) => rows.row(one)))), list("command", ran.length, part)].filter(Boolean)));
+      : [list("schedule", tasks.length, [rows.awake(tasks), h("ul", { class: "bp-rows" }, tasks.map((one) => rows.row(one)))]), list("command", ran.length, part)].filter(Boolean)));
     if (focused?.classList?.contains("board-empty")) page.querySelector(".board-empty")?.focus({ preventScroll: true });
   }
 

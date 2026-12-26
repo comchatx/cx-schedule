@@ -16,6 +16,8 @@ Each draws its rows as the 后台任务 page does. With no `runner` it draws eve
 - **Leave `.tk-*` and the `--helper-*` colours to the rows.** Their rules are written once for the document. Two elements on one page that draw the same card draw two rows with one id.
 - **Count the reads.** The platform lets a page have 32 asks out at once and refuses the rest `busy`; an element asks for all of its kind's cards together, and again three seconds after a refusal. On a tab with more than 32 cards some may stay undrawn.
 
+Over a helper's tasks the element draws by itself the line that they run only while cx's computer is on, from the board's `context.autoOff` and `cxBoard.computer()`; the placing page says nothing of it.
+
 A page that carries the task row in its own script instead (cx Helpers) fills its region with `scripts/fill-task-row.mjs <page> --from <task-row.js>`.
 
 ## Develop
