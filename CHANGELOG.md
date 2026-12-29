@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.0
+
+- The 后台任务 / Background tasks page no longer carries its own copy of the task row and the command row: the board hands it both. It looks as before and is about a quarter lighter.
+
 ## 0.17.0
 
 - Where cx's computer may go off by itself before a run, one line over the tasks says that they run only while it is on, with the time set at 自动关机 / Switch off when idle: 「定时任务只在 cx 的电脑开着时运行。 自动关机 10 分钟 ›」. A press opens the window of cx's computer, where that is changed. The line goes once the task has missed a run. A task that repeats within that time keeps the computer on by itself and brings no line. It stands on the 后台任务 page and wherever a page places the tasks.

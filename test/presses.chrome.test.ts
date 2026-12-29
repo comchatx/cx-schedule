@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { chrome, chromeAt } from "./chrome.js";
+import { pageWithParts } from "./parts.js";
 
 const at = chromeAt();
 /** How long the board holds each command's answer, as a real computer did on a walk: over ten seconds. */
@@ -56,7 +57,7 @@ const THEME = JSON.parse(readFileSync(join(import.meta.dirname, "rig", "theme.js
 const kit = `<style>:root { ${Object.entries(THEME.light).map(([name, value]) => `${name}: ${value};`).join(" ")} }</style>`
   + `<style>${readFileSync(join(KIT, "kit.css"), "utf8")}</style><script>${readFileSync(join(KIT, "kit.js"), "utf8")}</script>`;
 beforeAll(async () => {
-  const html = readFileSync(new URL("../page/tasks.html", import.meta.url), "utf8");
+  const html = pageWithParts();
   server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://presses.invalid");
     const page = html.replace('<body class="kit">', `<body class="kit">${bridge(url.searchParams.get("on") !== "0", url.searchParams.has("refuse"), url.searchParams.has("two"))}${kit}`);

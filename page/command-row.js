@@ -1,9 +1,8 @@
 /*
  * The background commands' rows, as the 后台任务 page draws them, from the cards `@comchatx/cx-background` writes in the tab: the command as
  * cx wrote it, its start with its mark, how long, and ■ that stops a running one after a question or × that removes an ended one. This file
- * is the one copy, read after `page/task-row.js`, whose host and marks it draws with. It defines the part `cx-schedule-commands`, which the
- * package's own page places too (the page takes this file in whole at the region marked `command-row.js`), and `window.cxCommandRows(host)`,
- * the cards' reading, their order and their presses, for a host of `window.cxTaskRows`.
+ * is read after `page/task-row.js`, whose host and marks it draws with. It defines the part `cx-schedule-commands`, which the
+ * package's own page places too, and `window.cxCommandRows(host)`, the cards' reading, their order and their presses, for a host of `window.cxTaskRows`.
  */
 (() => {
   "use strict";

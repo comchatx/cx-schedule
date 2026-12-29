@@ -1,9 +1,8 @@
 /*
  * One scheduled task's row, as the 后台任务 page draws it: its card read, its name, how often, its last and next run, ▶, the switch, ×
- * after a question, and its runs under it at a press on its name. This file is the one copy: the package's own page and cx Helpers' card
- * (`@comchatx/cx-subagents`, each helper's 定时任务) take it in whole at the region marked `task-row.js` (`scripts/fill-task-row.mjs`), and
- * each repository's tests hold the region to this file. It defines `window.cxTaskRow(host)`, the row, for a page that holds the state
- * and the presses and hands them in; `window.cxTaskRows(…)`, the host that holds them, reads the tab and draws the rows (the package's own
+ * after a question, and its runs under it at a press on its name. The board puts this file into the package's own
+ * page and into the page of a package that names this one, such as cx Helpers. It defines `window.cxTaskRow(host)`, the row, for a page
+ * that holds the state and the presses and hands them in; `window.cxTaskRows(…)`, the host that holds them, reads the tab and draws the rows (the package's own
  * page draws through it); and the part `cx-schedule-tasks`, that host in an element another package's page places.
  *
  * `host`: `h(tag, attrs, ...children)` and `icon(...paths)`, the page's own builders; `zh()`; `state`, the page's sets and maps by a card's

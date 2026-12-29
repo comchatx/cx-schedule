@@ -15,7 +15,8 @@
     "isolatedModules": true,
     "allowJs": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
   "include": ["extensions/**/*.ts", "test/**/*.ts"]
 }
