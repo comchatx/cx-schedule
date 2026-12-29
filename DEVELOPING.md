@@ -9,6 +9,8 @@ What a seller reads is `README.md`, which npm and the Plugins page show. This pa
 - `<cx-schedule-tasks runner="<helper>">`: that helper's scheduled tasks (`page/task-row.js`).
 - `<cx-schedule-commands runner="<helper>">`: that helper's background commands (`page/command-row.js`), from the cards `@comchatx/cx-background` writes.
 
+The board puts both into the 后台任务 page itself too, which draws through them and holds no copy; `test/package.test.ts` is red where it does.
+
 Each draws its rows as the 后台任务 page does. With no `runner` it draws every one; `fit="card"` fits it to a helper's card. What the placing package must do:
 
 - **Declare the commands the keys call**, in its own `board.commands`: `cron` for the tasks; `bg` and `cx-background` for the commands. A key whose command is not declared draws main's 「没有成功，请重试。」 and the row stays as it was.
@@ -20,15 +22,12 @@ Over a helper's tasks the element draws by itself the line that they run only wh
 
 A missed run's reason, 当时 cx 的电脑关着, is told from when cx closed and when the computer next started, so it is untrue in one case: cx closes by itself, the computer stays on, a run falls due in those minutes, and the computer then stops before cx opens again.
 
-A page that carries the task row in its own script instead (cx Helpers) fills its region with `scripts/fill-task-row.mjs <page> --from <task-row.js>`.
-
 ## Develop
 
 ```bash
 npm ci
 npm run typecheck
 npm test
-npm run fill   # after a change to page/task-row.js or page/command-row.js: writes both into page/tasks.html
 npm run rig    # the page in a browser, as the board draws it: http://127.0.0.1:9612/?scene=both
 ```
 

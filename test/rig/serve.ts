@@ -16,6 +16,7 @@
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
+import { pageWithParts } from "../parts.ts";
 
 const HERE = import.meta.dirname;
 const ROOT = join(HERE, "..", "..");
@@ -158,7 +159,7 @@ export function page(scene: string, locale: Locale, theme: "light" | "dark", del
     + (FIGURE === undefined ? "" : `<script>${FIGURE}</script>`)
     + bridge(one.files(now, locale), locale, theme, delay, one)
     + `<style>${readFileSync(join(KIT, "kit.css"), "utf8")}</style><script>${readFileSync(join(KIT, "kit.js"), "utf8")}</script>`;
-  const html = readFileSync(join(ROOT, "page", "tasks.html"), "utf8");
+  const html = pageWithParts();
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
   return doctype === null ? head + html : doctype[0] + head + html.slice(doctype[0].length);
 }

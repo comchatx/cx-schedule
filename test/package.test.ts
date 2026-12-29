@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
+import { PAGE, PARTS } from "./parts.js";
 import { loadPackage, scratch } from "./pi.js";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -52,7 +53,7 @@ it("names the scheduler and the board as required for the Plugins page, the boar
   const out = scratch();
   const answer = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--pack-destination", out], { cwd: ROOT, encoding: "utf8" })) as { files: { path: string }[] }[] | Record<string, { files: { path: string }[] }>;
   const [packed] = Array.isArray(answer) ? answer : Object.values(answer);
-  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/in-helper.ts", "extensions/run-notice.ts", "extensions/take-in.ts", "extensions/when-it-runs.ts", "package.json", "page/command-row.js", "page/task-row.js", "page/tasks.html", "scripts/fill-task-row.mjs", ...readdirSync(join(ROOT, "prompts")).map((file) => `prompts/${file}`), "skills/cx-schedule/SKILL.md"].sort());
+  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/in-helper.ts", "extensions/run-notice.ts", "extensions/take-in.ts", "extensions/when-it-runs.ts", "package.json", "page/command-row.js", "page/task-row.js", "page/tasks.html", ...readdirSync(join(ROOT, "prompts")).map((file) => `prompts/${file}`), "skills/cx-schedule/SKILL.md"].sort());
 }, 60_000);
 
 it("declares its page for the board's tab background-tasks, 后台任务 / Background tasks, the tab the extension writes its cards in, and the commands its page calls", () => {
@@ -86,11 +87,10 @@ it("hands out its two kinds of row as parts, each the element its script defines
   expect(readFileSync(join(ROOT, "page", "task-row.js"), "utf8")).toContain('window.customElements.define("cx-schedule-tasks"');
 });
 
-it("the 后台任务 page's rows are page/task-row.js, the one copy cx Helpers' card draws too, and page/command-row.js, each taken in whole at its marked region", () => {
-  const page = readFileSync(join(ROOT, "page", "tasks.html"), "utf8");
-  for (const file of ["task-row.js", "command-row.js"]) {
-    const start = `/* ${file}: from here to its end mark, written by scripts/fill-task-row.mjs */\n`, end = `\n/* ${file}: end */`;
-    expect(page.slice(page.indexOf(start) + start.length, page.indexOf(end)), file).toBe(readFileSync(join(ROOT, "page", file), "utf8").trimEnd());
-  }
-  expect(readFileSync(join(ROOT, "scripts", "fill-task-row.mjs"), "utf8")).toContain('"/* task-row.js: from here to its end mark, written by scripts/fill-task-row.mjs */"');
+it("holds no copy of a part on its page: the board hands the page each part", () => {
+  const long = (text: string) => text.split("\n").map((line) => line.trim()).filter((line) => line.length > 40);
+  const parts = PARTS.flatMap(long);
+  expect(parts.length).toBeGreaterThan(500);
+  const own = new Set(long(PAGE));
+  expect(parts.filter((line) => own.has(line))).toEqual([]);
 });

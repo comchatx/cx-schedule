@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { chrome, chromeAt } from "./chrome.js";
+import { pageWithParts } from "./parts.js";
 
 const at = chromeAt();
 
@@ -44,7 +44,7 @@ const bridge = `<script>
 let server: Server;
 let address = "";
 beforeAll(async () => {
-  const html = readFileSync(new URL("../page/tasks.html", import.meta.url), "utf8").replace('<body class="kit">', `<body class="kit">${bridge}`);
+  const html = pageWithParts().replace('<body class="kit">', `<body class="kit">${bridge}`);
   server = createServer((_request, response) => { response.writeHead(200, { "content-type": "text/html; charset=utf-8" }); response.end(html); });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const where = server.address();

@@ -104,7 +104,6 @@
   "files": [
     "extensions",
     "page",
-    "scripts/fill-task-row.mjs",
     "skills",
     "prompts",
     "README.zh-CN.md"
@@ -112,8 +111,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "rig": "node test/rig/serve.ts 9612",
-    "fill": "node scripts/fill-task-row.mjs"
+    "rig": "node test/rig/serve.ts 9612"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*"

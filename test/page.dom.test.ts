@@ -1,12 +1,11 @@
-import { readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Window } from "happy-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cardOf, cardText, readHelped, type Card } from "../extensions/board-cards.js";
 import { scratch } from "./pi.js";
+import { pageWithParts } from "./parts.js";
 
-const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const windows: Window[] = [];
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 3, 10, 0)); });
 /** The board's list as a test holds it: `held` is waited on before it answers. */
@@ -23,9 +22,8 @@ const card = (id: string, more: Partial<Card> = {}): Card => ({
 function page(files: Card[], locale: "zh" | "en" = "zh", extra: Record<string, string> = {}, commands = true, context: Record<string, unknown> = {}) {
   const window = new Window({ url: "https://pages.invalid/", settings: { disableJavaScriptEvaluation: true } });
   windows.push(window);
-  const html = readFileSync(join(ROOT, "page", "tasks.html"), "utf8");
+  const html = pageWithParts();
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]!);
-  expect(scripts).toHaveLength(1);
   window.document.write(html.replace(/<script>[\s\S]*?<\/script>/g, ""));
   window.document.documentElement.dataset["locale"] = locale;
   const store = new Map<string, { text: string; modified: number }>([
@@ -56,7 +54,7 @@ function page(files: Card[], locale: "zh" | "en" = "zh", extra: Record<string, s
     return answer.next();
   };
   Object.assign(window, { cxBoard });
-  new Function("window", "document", "setInterval", scripts[0]!)(window, window.document, () => 0);
+  new Function("window", "document", "setInterval", scripts.join("\n;\n"))(window, window.document, () => 0);
   const hear = async (name: string) => { for (const one of heard.get(name) ?? []) one(); await settle(); };
   /** The package writes the card again: as the file now stands. */
   const change = async (one: Card) => { store.set(one.file, { text: cardText(one), modified: (store.get(one.file)?.modified ?? 0) + 1 }); await hear("files"); };
@@ -992,7 +990,7 @@ it("a record with no helper, or a plain task, is drawn as before: no 排队中",
 });
 
 it("under reduced motion the ring stands", () => {
-  const html = readFileSync(join(ROOT, "page", "tasks.html"), "utf8");
+  const html = pageWithParts();
   expect(html).toContain("@media (prefers-reduced-motion: reduce) { .hc-spin { animation: none; } }");
 });
 

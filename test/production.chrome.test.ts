@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { chrome, chromeAt } from "./chrome.js";
+import { pageWithParts } from "./parts.js";
 
 /*
  * The board as production stands between the page and the computer: the tab's files, its list, each card's read and each command are
@@ -133,7 +134,7 @@ async function served(request: IncomingMessage, response: ServerResponse, html: 
   json(response, 404, { error: "no_route" });
 }
 beforeAll(async () => {
-  const html = readFileSync(new URL("../page/tasks.html", import.meta.url), "utf8");
+  const html = pageWithParts();
   server = createServer((request, response) => { void served(request, response, html); });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const where = server.address();

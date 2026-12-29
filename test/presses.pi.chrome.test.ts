@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { boardCards } from "../extensions/board-cards.js";
 import { box, until } from "./box.js";
 import { chrome, chromeAt } from "./chrome.js";
+import { pageWithParts } from "./parts.js";
 
 const at = chromeAt();
 /** How long each command's answer is held after pi has run it, as a slow computer did on a walk: ten seconds. */
@@ -100,7 +101,7 @@ beforeEach(async () => {
   pi = await box([boardCards]);
   const started = pi;
   closing.push(() => started.close());
-  const html = readFileSync(new URL("../page/tasks.html", import.meta.url), "utf8").replace('<body class="kit">', `<body class="kit">${bridge}${kit}`);
+  const html = pageWithParts().replace('<body class="kit">', `<body class="kit">${bridge}${kit}`);
   server = createServer((request, response) => {
     const answer = (value: unknown): void => { response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(value)); };
     if (request.method !== "POST") { response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html); return; }

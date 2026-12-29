@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { chrome, chromeAt } from "./chrome.js";
+import { pageWithParts } from "./parts.js";
 
 const at = chromeAt();
 const ROOT = join(import.meta.dirname, "..");
@@ -42,7 +43,7 @@ const bridge = `<script>
 let server: Server;
 let address = "";
 beforeAll(async () => {
-  const html = readFileSync(join(ROOT, "page", "tasks.html"), "utf8");
+  const html = pageWithParts();
   server = createServer((request, response) => {
     const theme = new URL(request.url ?? "/", "http://faces.invalid").searchParams.get("theme") === "dark" ? "dark" : "light";
     const values = Object.entries(THEME[theme]).map(([name, value]) => `${name}: ${value};`).join(" ");
