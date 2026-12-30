@@ -5,7 +5,7 @@ import { connect, createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isProjectTrusted } from "@amaster.ai/pi-shared/settings";
-import { PersistentTaskScheduler, type ScheduledTask, type ScheduledTaskCreateInput, type ScheduledTaskUpdate, type TaskScheduler } from "@amaster.ai/pi-task-scheduler";
+import { PersistentTaskScheduler, ScheduleValidationError, type ScheduledTask, type ScheduledTaskCreateInput, type ScheduledTaskUpdate, type TaskScheduler } from "@amaster.ai/pi-task-scheduler";
 import { FileSchedulerLock, JsonScheduledTaskStore } from "@amaster.ai/pi-task-scheduler/stores";
 import { DefaultPackageManager, type ExtensionAPI, getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { CHILD, conversationKey, dataDirOf, freeLockOfEarlierLife, lockFile, namedHelper, tasksFile } from "./board-cards.js";
@@ -37,14 +37,20 @@ export type Call = { readonly agent: string; readonly op: string; readonly args:
 
 /**
  * A helper's call, done by cx's scheduler on that helper's tasks alone, which are those whose first line names it. That line is put on
- * here and taken off what goes back, so a helper writes and reads its prompt without it. Any other task is not there for it.
+ * here and taken off what goes back, so a helper writes and reads its prompt without it. Any other task is not there for it. What that line
+ * cannot say, a name it does not take or a prompt with no words, is refused before anything is written: the task would be cx's.
  */
 export async function forHelper(scheduler: TaskScheduler, sessionId: string, { agent, op, args: [first, second] }: Call): Promise<unknown> {
   const own = (task: ScheduledTask | undefined): ScheduledTask | undefined => {
     const named = namedHelper(task?.prompt);
     return task !== undefined && named?.agent === agent ? { ...task, prompt: named.task } : undefined;
   };
-  const named = (prompt: string): string => `helper: ${agent}\n${namedHelper(prompt)?.task ?? prompt}`;
+  const named = (prompt: unknown): string => {
+    if (typeof prompt !== "string" || prompt.trim() === "") throw new ScheduleValidationError("prompt_required", "Nothing was written: the prompt has no words.");
+    const whole = `helper: ${agent}\n${namedHelper(prompt)?.task ?? prompt}`;
+    if (namedHelper(whole)?.agent !== agent) throw new ScheduleValidationError("helper_name", "Nothing was written: a helper's scheduled task carries the helper's name, and only a name that begins with a letter or a digit can stand there. This helper's does not. cx can make the task as its own.");
+    return whole;
+  };
   if (op === "list") return (await scheduler.list()).flatMap((task) => own(task) ?? []);
   if (op === "create") {
     const input = first as ScheduledTaskCreateInput;
@@ -67,7 +73,7 @@ function serve(at: string, answer: (call: Call) => Promise<unknown>): Server {
     line.setEncoding("utf8").on("error", () => {}).on("data", async (piece) => {
       said += piece;
       if (!said.endsWith("\n")) return;
-      try { line.end(JSON.stringify({ value: await answer(JSON.parse(said) as Call) })); } catch (error) { line.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) })); }
+      try { line.end(JSON.stringify({ value: await answer(JSON.parse(said) as Call) })); } catch (error) { line.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error), ...(error instanceof ScheduleValidationError ? { code: error.code } : {}) })); }
     });
   }).on("error", () => {}).listen(at);
 }
@@ -78,8 +84,8 @@ const call = (one: Call): Promise<unknown> => new Promise((done, fail) => {
   const line = connect(process.env[AT] ?? "", () => { line.write(`${JSON.stringify(one)}\n`); });
   line.setEncoding("utf8").on("data", (piece) => { said += piece; }).on("error", fail).on("end", () => {
     try {
-      const { value, error } = JSON.parse(said) as { value?: unknown; error?: string };
-      if (error === undefined) done(value); else fail(new Error(error));
+      const { value, error, code } = JSON.parse(said) as { value?: unknown; error?: string; code?: string };
+      if (error === undefined) done(value); else fail(code === undefined ? new Error(error) : new ScheduleValidationError(code, error));
     } catch (error) { fail(error); }
   });
 });

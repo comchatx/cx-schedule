@@ -26,6 +26,6 @@ description: "Scheduled tasks in cx's computer (cx 的电脑), in the cloud and 
 - A task whose prompt's first line is `helper: <name>`, the name in letters, digits, `.`, `_` and `-` and the word `helper` in lower case, names a helper; the rest of the prompt is its task.
 - Where an installed plugin runs helpers, each run of such a task goes to that helper as its job, the task's name the job's title, and cx takes no turn to start it.
 - Where none is installed, each run goes to cx as any run, its first line included.
-- A helper makes, lists, changes, runs and deletes such tasks of its own with the same `scheduler_*` tools; its name is put on them, and no other task is there for it. Where `@amaster.ai/pi-task-scheduler` is also installed as a plugin of its own, a helper's calls are refused with the reason, and cx makes and changes its tasks.
+- A helper makes, lists, changes, runs and deletes such tasks of its own with the same `scheduler_*` tools; its name is put on them, and no other task is there for it. A helper whose name begins with `_` or `-` can have none. Where `@amaster.ai/pi-task-scheduler` is also installed as a plugin of its own, a helper's calls are refused with the reason, and cx makes and changes its tasks.
 - The task's row on 定时任务 draws the helper's runs as that plugin says them: at work, then done, stopped, paused or failed. The scheduler's own record of each hand-over is not drawn.
 - A run the helper could not start, as where no helper of that name is installed, is drawn failed; the task stays on and runs again at its next time.

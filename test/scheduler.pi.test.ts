@@ -1,11 +1,13 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { PersistentTaskScheduler } from "@amaster.ai/pi-task-scheduler";
+import { FileSchedulerLock, JsonScheduledTaskStore } from "@amaster.ai/pi-task-scheduler/stores";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { expect, it, vi } from "vitest";
-import { CHILD, conversationKey } from "../extensions/board-cards.js";
+import { CHILD, conversationKey, namedHelper } from "../extensions/board-cards.js";
 import { DUE, runNotice, type Due } from "../extensions/run-notice.js";
-import scheduler, { AT, RUN_ENV } from "../extensions/scheduler.js";
+import scheduler, { AT, forHelper, RUN_ENV } from "../extensions/scheduler.js";
 import { box, until } from "./box.js";
 import { helperPi } from "./helper-pi.js";
 import { scratch } from "./pi.js";
@@ -78,6 +80,29 @@ it("where the seller switched the scheduler's own record off, it stays as it is:
   }
 }, 30_000);
 
+it("what a task's first line cannot say is refused before anything is written, in a new task and in a change: a name it does not take, a prompt with no words", async () => {
+  const dir = scratch(), file = join(dir, "tasks.json"), store = new JsonScheduledTaskStore(file);
+  const own = new PersistentTaskScheduler({ store, lock: new FileSchedulerLock(join(dir, "lock")), scope: { sessionId: "s" }, runner: async () => {} });
+  const task = (prompt: unknown): Record<string, unknown> => ({ name: "T", prompt, type: "cron", schedule: "0 0 1 1 *", enabled: true });
+  const made = await forHelper(own, "s", { agent: "buy-box", op: "create", args: [task("Look")] }) as Task;
+  const before = readFileSync(file, "utf8");
+  for (const agent of ["", "_stock", "-stock", "a b", "a\nb"]) {
+    await expect(forHelper(own, "s", { agent, op: "create", args: [task("Look")] }), agent).rejects.toMatchObject({ code: "helper_name" });
+    expect(await forHelper(own, "s", { agent, op: "update", args: [made.id, { prompt: "Look" }] }), agent).toBeUndefined();
+  }
+  for (const prompt of ["", "  \n\t ", undefined, 1]) {
+    await expect(forHelper(own, "s", { agent: "buy-box", op: "create", args: [task(prompt)] })).rejects.toMatchObject({ code: "prompt_required" });
+    if (prompt !== undefined) await expect(forHelper(own, "s", { agent: "buy-box", op: "update", args: [made.id, { prompt, enabled: false }] })).rejects.toMatchObject({ code: "prompt_required" });
+  }
+  expect(readFileSync(file, "utf8")).toBe(before);
+  // Whatever words are taken, the task is the helper's own, and it reads back what it wrote.
+  for (const prompt of ["helper: other\nLook", "helper: other\n  ", "helper:", "\n\nLook", "helper: buy-box\r\nLook"]) {
+    const { id } = await forHelper(own, "s", { agent: "buy-box", op: "create", args: [task(prompt)] }) as Task;
+    expect(namedHelper((await own.get(id))?.prompt)?.agent, prompt).toBe("buy-box");
+    expect(await forHelper(own, "s", { agent: "buy-box", op: "get", args: [id] }), prompt).toMatchObject({ id });
+  }
+});
+
 it("a helper's own pi makes a task cx's scheduler holds: it stands once the helper has ended, runs once as that helper, and the helper deletes it; cx's own tasks go on and are not there for a helper", async () => {
   vi.stubEnv(CHILD, undefined);
   vi.stubEnv(AT, undefined);
@@ -123,6 +148,14 @@ it("a helper's own pi makes a task cx's scheduler holds: it stands once the help
     expect(changed).toContain("Yearly");
     expect(gone).toContain(`Deleted task: ${yearly.id}`);
     expect(left).not.toContain("Yearly");
+    // Refused in words, with nothing written: a prompt with no words, and a helper whose name a task cannot carry.
+    const still = readFileSync(join(cx.data, `tasks-${conversationKey(session)}.json`), "utf8");
+    const [blank] = await helperPi("buy-box", () => [["scheduler_create", { name: "Blank", prompt: "  ", type: "cron", schedule: "0 0 1 1 *" }]]);
+    expect(blank).toContain("Nothing was written: the prompt has no words.");
+    const [unnamed, none] = await helperPi("_stock", () => [["scheduler_create", { name: "Unnamed", prompt: "Look", type: "cron", schedule: "0 0 1 1 *" }], ["scheduler_list", {}]]);
+    expect(unnamed).toContain("Nothing was written: a helper's scheduled task carries the helper's name");
+    expect(none).not.toContain("Look");
+    expect(readFileSync(join(cx.data, `tasks-${conversationKey(session)}.json`), "utf8")).toBe(still);
     // Another helper sees none of them.
     const [others] = await helperPi("ads", () => [["scheduler_list", {}]]);
     expect(others).not.toContain("Look");
