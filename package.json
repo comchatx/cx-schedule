@@ -1,6 +1,6 @@
 {
   "name": "@comchatx/cx-schedule",
-  "version": "0.18.0",
+  "version": "0.19.0",
   "description": "Lets cx do things for you at the times you set.",
   "license": "MIT",
   "author": "ComChatX",
@@ -41,7 +41,6 @@
     "section": "extensions",
     "order": 30,
     "builds": [
-      "@amaster.ai/pi-task-scheduler",
       {
         "on": "@comchatx/cx-board",
         "need": "required",
@@ -89,9 +88,9 @@
   "type": "module",
   "pi": {
     "extensions": [
+      "./extensions/scheduler.ts",
       "./extensions/board-cards.ts",
       "./extensions/run-notice.ts",
-      "./extensions/in-helper.ts",
       "./extensions/when-it-runs.ts"
     ],
     "skills": [
@@ -117,7 +116,6 @@
     "@earendil-works/pi-coding-agent": "*"
   },
   "devDependencies": {
-    "@amaster.ai/pi-task-scheduler": "0.1.45",
     "@comchatx/cx-background": "0.2.0",
     "@comchatx/cx-board": "0.7.2",
     "@earendil-works/pi-coding-agent": "1.8.0",
@@ -135,6 +133,7 @@
     "@earendil-works/pi-telemetry": "1.8.0"
   },
   "dependencies": {
-    "@amaster.ai/pi-shared": "0.1.45"
+    "@amaster.ai/pi-shared": "0.1.50",
+    "@amaster.ai/pi-task-scheduler": "0.1.50"
   }
 }

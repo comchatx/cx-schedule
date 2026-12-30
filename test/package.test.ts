@@ -10,10 +10,10 @@ const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SCHEDULER = "@amaster.ai/pi-task-scheduler";
 const manifest = (): Record<string, any> => JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 
-it("the pinned pi loads the one skill named for the package, its four extensions, the board's cards, the scheduled run's notice, what a helper's scheduler says and when a made task runs, and its templates", async () => {
+it("the pinned pi loads the one skill named for the package, its four extensions, the scheduler, the board's cards, the scheduled run's notice and when a made task runs, and its templates", async () => {
   const { loader, extensions, errors } = await loadPackage(ROOT);
   expect(errors).toEqual([]);
-  expect(extensions.map((one) => one.path)).toEqual([join(ROOT, "extensions", "board-cards.ts"), join(ROOT, "extensions", "run-notice.ts"), join(ROOT, "extensions", "in-helper.ts"), join(ROOT, "extensions", "when-it-runs.ts")]);
+  expect(extensions.map((one) => one.path)).toEqual([join(ROOT, "extensions", "scheduler.ts"), join(ROOT, "extensions", "board-cards.ts"), join(ROOT, "extensions", "run-notice.ts"), join(ROOT, "extensions", "when-it-runs.ts")]);
   const skills = loader.getSkills();
   expect(skills.diagnostics).toEqual([]);
   expect(skills.skills.map((skill) => [skill.name, skill.filePath])).toEqual([["cx-schedule", join(ROOT, "skills", "cx-schedule", "SKILL.md")]]);
@@ -27,12 +27,11 @@ it("the pinned pi loads the one skill named for the package, its four extensions
   }
 });
 
-it("is @comchatx/cx-schedule, and its skill says how it installs, that it needs the scheduler, and how cx tells the scheduler is not installed", async () => {
+it("is @comchatx/cx-schedule, and its skill says how it installs", async () => {
   expect([manifest()["name"], manifest()["repository"]["url"]]).toEqual(["@comchatx/cx-schedule", "git+https://github.com/comchatx/cx-schedule.git"]);
   const { loader } = await loadPackage(ROOT);
   const [skill] = loader.getSkills().skills;
   expect(skill!.description).toContain("`pi install -l npm:@comchatx/cx-schedule` run in /tenant (without -l it is gone at cx's computer's next start)");
-  expect(skill!.description).toContain("cx-schedule needs `@amaster.ai/pi-task-scheduler`: where no `scheduler_*` tool is there, the scheduler is not installed, and the seller installs it in Plugins");
   const body = readFileSync(join(ROOT, "skills", "cx-schedule", "SKILL.md"), "utf8");
   // What the signed README says of a time that falls while the computer is off.
   expect(body).toContain("A task whose time falls while cx's computer sleeps does not run, and does not wake it");
@@ -41,19 +40,19 @@ it("is @comchatx/cx-schedule, and its skill says how it installs, that it needs 
   expect(body).toContain("a `once` task whose time passed is turned off and marked `error`, \"is in the past\".");
 });
 
-it("names the scheduler and the board as required for the Plugins page, the board with why in both languages, and no plugin that runs helpers, and carries no copy of it, needing only its settings reader, pinned to the scheduler's", () => {
+it("names the board as required for the Plugins page, with why in both languages, and no plugin that runs helpers; the scheduler and its settings reader come with it, at one version", () => {
   // It names no plugin that runs helpers: a task's helper is taken on its own event, `cx-schedule:due:v1`.
-  expect(manifest()["comchatx"]["builds"]).toEqual([SCHEDULER, { on: "@comchatx/cx-board", need: "required", why: { en: "Shows your background tasks beside the chat.", zh: "用于在对话旁显示后台任务。" } }]);
+  expect(manifest()["comchatx"]["builds"]).toEqual([{ on: "@comchatx/cx-board", need: "required", why: { en: "Shows your background tasks beside the chat.", zh: "用于在对话旁显示后台任务。" } }]);
   const scheduler = JSON.parse(readFileSync(join(ROOT, "node_modules", SCHEDULER, "package.json"), "utf8")) as { version: string; dependencies: Record<string, string> };
-  expect(manifest()["devDependencies"][SCHEDULER]).toBe(scheduler.version);
-  expect(manifest()["dependencies"]).toEqual({ "@amaster.ai/pi-shared": scheduler.dependencies["@amaster.ai/pi-shared"] });
+  expect(manifest()["devDependencies"][SCHEDULER]).toBeUndefined();
+  expect(manifest()["dependencies"]).toEqual({ [SCHEDULER]: scheduler.version, "@amaster.ai/pi-shared": scheduler.dependencies["@amaster.ai/pi-shared"] });
   expect(manifest()["bundleDependencies"]).toBeUndefined();
-  expect(manifest()["pi"]).toEqual({ extensions: ["./extensions/board-cards.ts", "./extensions/run-notice.ts", "./extensions/in-helper.ts", "./extensions/when-it-runs.ts"], skills: ["./skills"], prompts: ["./prompts"] });
+  expect(manifest()["pi"]).toEqual({ extensions: ["./extensions/scheduler.ts", "./extensions/board-cards.ts", "./extensions/run-notice.ts", "./extensions/when-it-runs.ts"], skills: ["./skills"], prompts: ["./prompts"] });
   expect(JSON.stringify(manifest())).not.toContain("pi-cron");
   const out = scratch();
   const answer = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--pack-destination", out], { cwd: ROOT, encoding: "utf8" })) as { files: { path: string }[] }[] | Record<string, { files: { path: string }[] }>;
   const [packed] = Array.isArray(answer) ? answer : Object.values(answer);
-  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/in-helper.ts", "extensions/run-notice.ts", "extensions/take-in.ts", "extensions/when-it-runs.ts", "package.json", "page/command-row.js", "page/task-row.js", "page/tasks.html", ...readdirSync(join(ROOT, "prompts")).map((file) => `prompts/${file}`), "skills/cx-schedule/SKILL.md"].sort());
+  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/run-notice.ts", "extensions/scheduler.ts", "extensions/take-in.ts", "extensions/when-it-runs.ts", "package.json", "page/command-row.js", "page/task-row.js", "page/tasks.html", ...readdirSync(join(ROOT, "prompts")).map((file) => `prompts/${file}`), "skills/cx-schedule/SKILL.md"].sort());
 }, 60_000);
 
 it("declares its page for the board's tab background-tasks, 后台任务 / Background tasks, the tab the extension writes its cards in, and the commands its page calls", () => {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.0
+
+- A helper makes, lists, changes, runs and deletes its own scheduled tasks, with the same scheduler cx has. A task a helper makes runs as that helper, and stays when the helper's work ends. A helper sees its own tasks only; cx sees all, as before. Until now a helper was refused and cx made the task for it.
+- The scheduler, `@amaster.ai/pi-task-scheduler` 0.1.50, comes with this package. Where it is also installed as a plugin of its own, that one goes on alone, and a helper is refused as before.
+- Tasks that are there keep their file, ids and times.
+
 ## 0.18.0
 
 - The 后台任务 / Background tasks page no longer carries its own copy of the task row and the command row: the board hands it both. It looks as before and is about a quarter lighter.
