@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { expect, it, vi } from "vitest";
-import { CHILD } from "../extensions/board-cards.js";
+import { CHILD, conversationKey } from "../extensions/board-cards.js";
 import { DUE, runNotice, type Due } from "../extensions/run-notice.js";
 import scheduler, { AT, RUN_ENV } from "../extensions/scheduler.js";
 import { box, until } from "./box.js";
@@ -11,9 +11,10 @@ import { helperPi } from "./helper-pi.js";
 import { scratch } from "./pi.js";
 
 const CREATE = { name: "Price check", prompt: "Check the price", type: "interval", schedule: "2s" };
+const LIST = { kept: "word", packages: ["npm:@amaster.ai/pi-task-scheduler@0.1.45", { source: "npm:left-pad", extensions: [] }] };
 /** Each tool's answer in a pi that calls the scheduler's create and list, and the task files its scheduler holds. */
-async function called(): Promise<{ readonly answers: readonly { readonly error: boolean; readonly text: string }[]; readonly files: readonly string[] }> {
-  const pi = await box([scheduler]);
+async function called(): Promise<{ readonly answers: readonly { readonly error: boolean; readonly text: string }[]; readonly files: readonly string[]; readonly list: unknown }> {
+  const pi = await box([scheduler], undefined, false, [], (data) => { writeFileSync(join(data, "..", "settings.json"), JSON.stringify(LIST)); });
   try {
     pi.faux.setResponses([
       fauxAssistantMessage([fauxToolCall("scheduler_create", CREATE)], { stopReason: "toolUse" }),
@@ -24,7 +25,7 @@ async function called(): Promise<{ readonly answers: readonly { readonly error: 
     const answers = pi.session.messages.flatMap((one) => (one.role === "toolResult" ? [{ error: one.isError, text: one.content.map((part) => ("text" in part ? part.text : "")).join("") }] : []));
     let files: string[] = [];
     try { files = readdirSync(pi.data).filter((one) => /^tasks-.*\.json$/.test(one)); } catch { /* the scheduler wrote none */ }
-    return { answers, files };
+    return { answers, files, list: JSON.parse(readFileSync(join(pi.data, "..", "settings.json"), "utf8")) };
   } finally {
     await pi.close();
   }
@@ -36,7 +37,8 @@ it("where pi loads the scheduler by its own record too, a helper's scheduler_cre
   writeFileSync(join(run, "status.json"), JSON.stringify({ agent: "buy-box" }));
   vi.stubEnv(CHILD, "1");
   vi.stubEnv(RUN_ENV, run);
-  const { answers, files } = await called();
+  const { answers, files, list } = await called();
+  expect(list).toEqual(LIST);
   expect(answers.map((one) => one.error)).toEqual([true, true]);
   expect(answers[0]!.text).toMatch(/^Not made: .*`helper: buy-box`\.$/);
   expect(answers[1]!.text).toMatch(/^Not done: /);
@@ -45,7 +47,9 @@ it("where pi loads the scheduler by its own record too, a helper's scheduler_cre
 
 it("where pi loads the scheduler by its own record too, that one stays the only one: one /cron, and it answers cx as before", async () => {
   vi.stubEnv(CHILD, undefined);
-  const { answers, files } = await called();
+  const { answers, files, list } = await called();
+  // Its record leaves the computer's list, whatever version it names; every other entry and setting stands.
+  expect(list).toEqual({ kept: "word", packages: [{ source: "npm:left-pad", extensions: [] }] });
   expect(answers.map((one) => one.error)).toEqual([false, false]);
   expect(answers[1]!.text).toContain("Price check");
   expect(files).toHaveLength(1);
@@ -53,6 +57,26 @@ it("where pi loads the scheduler by its own record too, that one stays the only 
 
 type Task = { id: string; name: string; prompt: string; sessionId: string; schedule: string; runCount: number; lastStatus?: string };
 const tasksIn = (data: string): Task[] => { try { return readdirSync(data).filter((one) => /^tasks-.*\.json$/.test(one)).flatMap((one) => JSON.parse(readFileSync(join(data, one), "utf8")) as Task[]); } catch { return []; } };
+
+it("where the seller switched the scheduler's own record off, it stays as it is: no scheduler is loaded, for cx or a helper, and a task due every second does not run", async () => {
+  const off = { packages: [{ source: "npm:@amaster.ai/pi-task-scheduler", extensions: [], skills: [], prompts: [], themes: [] }] };
+  for (const child of [undefined, "1"]) {
+    vi.stubEnv(CHILD, child);
+    const pi = await box([scheduler], undefined, false, [], (data, sessionId) => {
+      writeFileSync(join(data, "..", "settings.json"), JSON.stringify(off));
+      writeFileSync(join(data, `tasks-${conversationKey(sessionId)}.json`), JSON.stringify([{ id: "t", name: "T", prompt: "Look", type: "interval", schedule: "1s", intervalSeconds: 1, enabled: true, createdAt: "2026-12-29T00:00:00.000Z", updatedAt: "2026-12-29T00:00:00.000Z", runCount: 0, sessionId }]));
+    }, false);
+    try {
+      await new Promise((done) => setTimeout(done, 2500));
+      expect(pi.session.getAllTools().filter((one) => one.name.startsWith("scheduler_"))).toEqual([]);
+      expect(pi.session.messages).toEqual([]);
+      expect(tasksIn(pi.data).map((one) => [one.runCount, one.lastStatus])).toEqual([[0, undefined]]);
+      expect(JSON.parse(readFileSync(join(pi.data, "..", "settings.json"), "utf8"))).toEqual(off);
+    } finally {
+      await pi.close();
+    }
+  }
+}, 30_000);
 
 it("a helper's own pi makes a task cx's scheduler holds: it stands once the helper has ended, runs once as that helper, and the helper deletes it; cx's own tasks go on and are not there for a helper", async () => {
   vi.stubEnv(CHILD, undefined);

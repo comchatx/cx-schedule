@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { isProjectTrusted } from "@amaster.ai/pi-shared/settings";
 import { PersistentTaskScheduler, type ScheduledTask, type ScheduledTaskCreateInput, type ScheduledTaskUpdate, type TaskScheduler } from "@amaster.ai/pi-task-scheduler";
 import { FileSchedulerLock, JsonScheduledTaskStore } from "@amaster.ai/pi-task-scheduler/stores";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { DefaultPackageManager, type ExtensionAPI, getAgentDir, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { CHILD, conversationKey, dataDirOf, freeLockOfEarlierLife, lockFile, namedHelper, tasksFile } from "./board-cards.js";
 
 /** The folder of a helper's run, which the package that runs helpers hands the helper's pi: its `status.json` names the helper. */
@@ -105,10 +105,23 @@ async function made(pi: ExtensionAPI, sessionId: string, dataDir: string): Promi
   return scheduler;
 }
 
+const RECORD = "npm:@amaster.ai/pi-task-scheduler";
+/** Whether the computer's list holds the scheduler's own record switched off, as the Plugins page writes it: loading nothing. */
+const switchedOff = (cwd: string, projectTrusted: boolean): boolean =>
+  (SettingsManager.create(cwd, getAgentDir(), { projectTrusted }).getProjectSettings().packages ?? []).some((one) =>
+    typeof one === "object" && (one.source === RECORD || one.source.startsWith(`${RECORD}@`)) && one.extensions?.length === 0);
+
+/** The scheduler's own record taken off the computer's list, as pi's own remove takes it: from the next start the one here is the one. */
+async function leaveList(cwd: string): Promise<void> {
+  const agentDir = getAgentDir(), settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: true });
+  if (new DefaultPackageManager({ cwd, agentDir, settingsManager }).removeSourceFromSettings(RECORD, { local: true })) await settingsManager.flush();
+}
+
 /**
  * The scheduler, loaded by this package: cx's pi holds the one there is, and in a helper's pi the same tools reach it, so a helper makes
  * and keeps its own tasks as cx does. Where pi loads the scheduler by a record of its own too, that one stays the only one and this
- * package leaves it alone, since two would run each task twice: a helper is then refused, its own timer ending with its work.
+ * package leaves it alone, since two would run each task twice: a helper is then refused, its own timer ending with its work, and the record leaves the list, so
+ * the next start loads this package's.
  */
 export default function (pi: ExtensionAPI): void {
   const helper = process.env[CHILD] === "1";
@@ -116,7 +129,12 @@ export default function (pi: ExtensionAPI): void {
   pi.on("tool_call", (event) => (helper && !ours && event.toolName.startsWith("scheduler_") ? { block: true, reason: refusal(event.toolName, nameOf()) } : undefined));
   pi.on("session_start", async (event, ctx) => {
     // Every package's commands stand before a session starts, whatever the order the packages load in.
-    if (!ours && pi.getCommands().some((one) => one.name === "cron")) return;
+    if (!ours && pi.getCommands().some((one) => one.name === "cron")) {
+      if (!helper && isProjectTrusted(ctx)) await leaveList(ctx.cwd);
+      return;
+    }
+    // The seller switched the scheduler off: their tasks stay still, and the record stays as they left it.
+    if (!ours && switchedOff(ctx.cwd, isProjectTrusted(ctx))) return;
     ours = true;
     if (!helper) {
       const sessionId = ctx.sessionManager.getSessionId();

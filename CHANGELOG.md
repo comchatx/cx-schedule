@@ -3,7 +3,7 @@
 ## 0.19.0
 
 - A helper makes, lists, changes, runs and deletes its own scheduled tasks, with the same scheduler cx has. A task a helper makes runs as that helper, and stays when the helper's work ends. A helper sees its own tasks only; cx sees all, as before. Until now a helper was refused and cx made the task for it.
-- The scheduler, `@amaster.ai/pi-task-scheduler` 0.1.50, comes with this package. Where it is also installed as a plugin of its own, that one goes on alone, and a helper is refused as before.
+- The scheduler, `@amaster.ai/pi-task-scheduler` 0.1.50, comes with this package. Where it is also installed as a plugin of its own, that one goes on alone until cx's computer next starts or reloads, and a helper is refused until then as before; its entry leaves the list of installed plugins. Where it was switched off there, it stays off and no task runs.
 - Tasks that are there keep their file, ids and times.
 
 ## 0.18.0
