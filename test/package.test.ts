@@ -13,7 +13,7 @@ const manifest = (): Record<string, any> => JSON.parse(readFileSync(join(ROOT, "
 it("the pinned pi loads the one skill named for the package, its four extensions, the board's cards, the scheduled run's notice, what a helper's scheduler says and when a made task runs, and its templates", async () => {
   const { loader, extensions, errors } = await loadPackage(ROOT);
   expect(errors).toEqual([]);
-  expect(extensions.map((one) => one.path)).toEqual([join(ROOT, "extensions", "board-cards.ts"), join(ROOT, "extensions", "run-notice.ts"), join(ROOT, "extensions", "in-helper.ts"), join(ROOT, "extensions", "when-it-runs.ts")]);
+  expect(extensions.map((one) => one.path)).toEqual([join(ROOT, "extensions", "board-cards.ts"), join(ROOT, "extensions", "run-notice.ts"), join(ROOT, "extensions", "scheduler.ts"), join(ROOT, "extensions", "when-it-runs.ts")]);
   const skills = loader.getSkills();
   expect(skills.diagnostics).toEqual([]);
   expect(skills.skills.map((skill) => [skill.name, skill.filePath])).toEqual([["cx-schedule", join(ROOT, "skills", "cx-schedule", "SKILL.md")]]);
@@ -37,7 +37,7 @@ it("is @comchatx/cx-schedule, and its skill says how it installs, that it needs 
   // That a task runs only while the computer is on is said once, under the scheduler's own answer (`extensions/when-it-runs.ts`).
   expect(body).not.toMatch(/only while cx's computer is (?:awake|on)/);
   expect(body).toContain("`/tenant/.pi/pi-scheduler/`");
-  // What the scheduler (0.1.45, `markScheduleError`) does with a once-task whose time passed while the box slept.
+  // What the scheduler (0.1.51, `markScheduleError`) does with a once-task whose time passed while the box slept.
   expect(body).toContain("A `once` task whose time passed is turned off and marked `error`, \"is in the past\".");
 });
 
@@ -48,12 +48,12 @@ it("names the scheduler and the board as required for the Plugins page, the boar
   expect(manifest()["devDependencies"][SCHEDULER]).toBe(scheduler.version);
   expect(manifest()["dependencies"]).toEqual({ "@amaster.ai/pi-shared": scheduler.dependencies["@amaster.ai/pi-shared"] });
   expect(manifest()["bundleDependencies"]).toBeUndefined();
-  expect(manifest()["pi"]).toEqual({ extensions: ["./extensions/board-cards.ts", "./extensions/run-notice.ts", "./extensions/in-helper.ts", "./extensions/when-it-runs.ts"], skills: ["./skills"], prompts: ["./prompts"] });
+  expect(manifest()["pi"]).toEqual({ extensions: ["./extensions/board-cards.ts", "./extensions/run-notice.ts", "./extensions/scheduler.ts", "./extensions/when-it-runs.ts"], skills: ["./skills"], prompts: ["./prompts"] });
   expect(JSON.stringify(manifest())).not.toContain("pi-cron");
   const out = scratch();
   const answer = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--pack-destination", out], { cwd: ROOT, encoding: "utf8" })) as { files: { path: string }[] }[] | Record<string, { files: { path: string }[] }>;
   const [packed] = Array.isArray(answer) ? answer : Object.values(answer);
-  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/in-helper.ts", "extensions/run-notice.ts", "extensions/take-in.ts", "extensions/when-it-runs.ts", "package.json", "page/command-row.js", "page/task-row.js", "page/tasks.html", ...readdirSync(join(ROOT, "prompts")).map((file) => `prompts/${file}`), "skills/cx-schedule/SKILL.md"].sort());
+  expect(packed!.files.map((file) => file.path).sort()).toEqual(["LICENSE", "README.md", "README.zh-CN.md", "extensions/board-cards.ts", "extensions/scheduler.ts", "extensions/run-notice.ts", "extensions/take-in.ts", "extensions/when-it-runs.ts", "package.json", "page/command-row.js", "page/task-row.js", "page/tasks.html", ...readdirSync(join(ROOT, "prompts")).map((file) => `prompts/${file}`), "skills/cx-schedule/SKILL.md"].sort());
 }, 60_000);
 
 it("declares its page for the board's tab background-tasks, 后台任务 / Background tasks, the tab the extension writes its cards in, and the commands its page calls", () => {
