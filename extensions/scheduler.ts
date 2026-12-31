@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ScheduledTask, ScheduledTaskCreateInput, ScheduledTaskUpdate, TaskScheduler } from "@amaster.ai/pi-task-scheduler";
+import type { ScheduledTask, ScheduledTaskCreateInput, ScheduledTaskUpdate, TaskChange, TaskScheduler, TaskSchedulerScope } from "@amaster.ai/pi-task-scheduler";
 import { isProjectTrusted } from "@amaster.ai/pi-shared/settings";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { CHILD, dataDirOf, lockFile, namedHelper, tasksFile } from "./board-cards.js";
@@ -36,19 +37,24 @@ type At = { readonly file: string; readonly lock: string; readonly sessionId: st
  */
 async function ofHelper(agent: string, { file, lock, sessionId }: At): Promise<TaskScheduler> {
   const { PersistentTaskScheduler, JsonScheduledTaskStore, FileSchedulerLock } = await import("@amaster.ai/pi-task-scheduler");
-  const all = new PersistentTaskScheduler({ store: new JsonScheduledTaskStore(file), lock: new FileSchedulerLock(lock), scope: { sessionId }, runner: async () => {} });
   const own = (task: ScheduledTask | undefined): ScheduledTask | undefined => {
     const named = namedHelper(task?.prompt);
     return task !== undefined && named?.agent === agent ? { ...task, prompt: named.task } : undefined;
   };
+  // Whose a task is, is read under the store's own write lock, from the row being changed: cx may give the task to another helper meanwhile.
+  const store = new class extends JsonScheduledTaskStore {
+    override modify(id: string, scope: TaskSchedulerScope, change: TaskChange, signal?: AbortSignal) { return super.modify(id, scope, (task) => own(task) && change(task), signal); }
+  }(file);
+  const all = new PersistentTaskScheduler({ store, lock: new FileSchedulerLock(lock), scope: { sessionId }, runner: async () => {} });
   const named = (prompt: string): string => `helper: ${agent}\n${namedHelper(prompt)?.task ?? prompt}`;
   const get = async (id: string): Promise<ScheduledTask | undefined> => own(await all.get(id));
   return {
     list: async () => (await all.list()).flatMap((task) => own(task) ?? []),
     get,
     create: async (input: ScheduledTaskCreateInput) => own(await all.create({ ...input, sessionId, prompt: named(input.prompt) })),
-    update: async (id: string, input: ScheduledTaskUpdate) => await get(id) && own(await all.update(id, { ...input, ...(input.prompt === undefined ? {} : { prompt: named(input.prompt) }) })),
-    delete: async (id: string) => await get(id) !== undefined && await all.delete(id),
+    update: async (id: string, input: ScheduledTaskUpdate) => own(await all.update(id, { ...input, ...(input.prompt === undefined ? {} : { prompt: named(input.prompt) }) })),
+    // The store deletes by a task's conversation alone, so the task leaves cx's first, under the lock: from then on nobody can give it to another.
+    delete: async (id: string) => { const gone = randomUUID(); return await store.modify(id, { sessionId }, (task) => ({ ...task, enabled: false, sessionId: gone })) !== undefined && await store.delete(id, { sessionId: gone }); },
     isActive: () => true,
   } as unknown as TaskScheduler;
 }
@@ -85,7 +91,8 @@ export default function (pi: ExtensionAPI): void {
   });
   pi.on("tool_call", (event) => {
     if (!event.toolName.startsWith("scheduler_")) return undefined;
-    if (!reaches || event.toolName === "scheduler_run_now") return { block: true, reason: refusal(event.toolName, name) };
+    if (!reaches) return { block: true, reason: refusal(event.toolName, name) };
+    if (event.toolName === "scheduler_run_now") return { block: true, reason: "Not run: a helper's task runs at its own times. Only cx can run one at once." };
     const { prompt } = event.input as { prompt?: unknown };
     return typeof prompt === "string" && prompt.trim() === "" ? { block: true, reason: "Nothing was written: the prompt has no words." } : undefined;
   });
