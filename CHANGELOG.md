@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.0
+
+- A helper keeps its own scheduled tasks: it makes, changes, switches off and deletes them itself, and they stand on 后台任务 and on its card as those cx made for it do. Until now each such request was refused and cx had to make the task. A helper sees no task but its own and cannot run one at once. It needs `@amaster.ai/pi-task-scheduler` 0.1.51; with an older one a helper is refused as before.
+- The skill no longer says that a task runs only while cx's computer is on: the scheduler's own answer already says it when a task is made or listed.
+
 ## 0.18.0
 
 - The 后台任务 / Background tasks page no longer carries its own copy of the task row and the command row: the board hands it both. It looks as before and is about a quarter lighter.

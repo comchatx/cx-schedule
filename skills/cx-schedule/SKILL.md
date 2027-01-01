@@ -5,8 +5,7 @@ description: "Scheduled tasks in cx's computer (cx 的电脑), in the cloud and 
 
 ## When a task runs
 
-- A task runs only while cx's computer is awake: at work, for the time the seller set after its last work, or kept on by the seller's choice of Never, both at cx's computer › Switch off when idle (cx 的电脑 › 自动关机). A task waiting for its time is not work. Awake time is billed.
-- A task whose time falls while cx's computer sleeps does not run, and does not wake it. The run is not made up; a `once` task whose time passed is turned off and marked `error`, "is in the past".
+- A `once` task whose time passed is turned off and marked `error`, "is in the past".
 - An enabled `interval` counts from the moment its scheduler loads it. Each person's session has its own scheduler, which loads that session's tasks when the session starts, also after cx's computer restarted, and at each update of a plugin and each reload: each time, the interval begins anew. So an interval longer than cx's computer stays awake between two loads never runs: `1h` on one awake fifty minutes at a time does not. A `cron` time is the clock's and keeps through every load.
 - A task to run every so often is `cron` where cron can write it: every hour at one minute, `17 * * * *`; every N minutes where N divides 60, `*/15 * * * *`; every N hours where N divides 24, `17 */2 * * *`. Cron cannot write a step that does not divide the hour or the day, such as every 90 minutes or every 7 hours: that is an `interval`.
 - A task that stands as an `interval` is moved to the clock by `scheduler_update` with its `taskId`, `type: "cron"` and the `schedule`: the same task, its name, prompt and runs kept. Nothing moves by itself.
@@ -26,6 +25,6 @@ description: "Scheduled tasks in cx's computer (cx 的电脑), in the cloud and 
 - A task whose prompt's first line is `helper: <name>`, the name in letters, digits, `.`, `_` and `-` and the word `helper` in lower case, names a helper; the rest of the prompt is its task.
 - Where an installed plugin runs helpers, each run of such a task goes to that helper as its job, the task's name the job's title, and cx takes no turn to start it.
 - Where none is installed, each run goes to cx as any run, its first line included.
-- A helper cannot switch a task off, its own included; cx can.
+- From `@amaster.ai/pi-task-scheduler` 0.1.51 on, a helper makes, changes, switches off and deletes its own tasks with its `scheduler_*` tools, which put the line that names it on by themselves. It sees no other task.
 - The task's row on 定时任务 draws the helper's runs as that plugin says them: at work, then done, stopped, paused or failed. The scheduler's own record of each hand-over is not drawn.
 - A run the helper could not start, as where no helper of that name is installed, is drawn failed; the task stays on and runs again at its next time.
